@@ -3,7 +3,6 @@ VEILUX-NG Helper Utilities
 Shared helpers used across the four intelligence modules.
 """
 
-import ipaddress
 import time
 from typing import Optional
 from urllib.parse import urlparse
@@ -34,21 +33,22 @@ def safe_request(
 ) -> Optional[Response]:
     """
     Perform an HTTP request with retry logic and a consistent User-Agent.
-    Returns None on failure instead of raising.
+    Returns the response for any HTTP status code — callers check status_code.
+    Returns None only on network/connection failure after all retries.
     """
     headers = {**_DEFAULT_HEADERS, **kwargs.pop("headers", {})}
     for attempt in range(retries + 1):
         try:
             resp = requests.request(
-                method, url, headers=headers, timeout=timeout, **kwargs
+                method, url, headers=headers, timeout=timeout,
+                allow_redirects=True, **kwargs
             )
-            resp.raise_for_status()
             return resp
-        except requests.exceptions.HTTPError as exc:
-            logger.debug("HTTP %s on %s (attempt %d)", exc.response.status_code, url, attempt + 1)
-            return exc.response  # Return the response even on HTTP errors for callers to inspect
         except requests.exceptions.RequestException as exc:
-            logger.warning("Request failed [%s] attempt %d/%d: %s", url, attempt + 1, retries + 1, exc)
+            logger.warning(
+                "Request failed [%s] attempt %d/%d: %s",
+                url, attempt + 1, retries + 1, exc,
+            )
             if attempt < retries:
                 time.sleep(1.5 ** attempt)
     return None
@@ -73,19 +73,3 @@ def levenshtein(s1: str, s2: str) -> int:
             curr.append(min(prev[j + 1] + 1, curr[j] + 1, prev[j] + (c1 != c2)))
         prev = curr
     return prev[-1]
-
-
-def parse_user_agent(ua_string: str) -> dict:
-    """Extract device type and browser family from a User-Agent string."""
-    ua = ua_string.lower()
-    device = "Desktop"
-    if any(k in ua for k in ("android", "iphone", "ipad", "mobile")):
-        device = "Mobile"
-    elif "tablet" in ua:
-        device = "Tablet"
-    browser = "Unknown"
-    for name in ("chrome", "firefox", "safari", "edge", "opera", "msie", "trident"):
-        if name in ua:
-            browser = name.capitalize()
-            break
-    return {"device_type": device, "browser": browser}

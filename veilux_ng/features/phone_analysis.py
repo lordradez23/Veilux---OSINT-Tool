@@ -103,7 +103,6 @@ class PhoneAnalysis:
         else:
             is_valid = True
             country = "Nigeria"
-            network_type = "Landline"
 
         # --- Carrier fallback (mobile only) ---
         if not carrier_name and not is_landline:
@@ -212,11 +211,6 @@ class PhoneAnalysis:
         if normalized.startswith("+234"):
             return "0" + normalized[4:]
         return normalized
-
-    @staticmethod
-    def _extract_prefix(normalized: str) -> Optional[str]:
-        local = "0" + normalized[4:] if normalized.startswith("+234") else normalized
-        return local[:4] if len(local) >= 4 else None
 
     # ------------------------------------------------------------------
     # Veriphone enrichment

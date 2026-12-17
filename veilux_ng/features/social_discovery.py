@@ -5,6 +5,7 @@ Private/locked profiles are never accessed.
 """
 
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -35,7 +36,8 @@ _PLATFORMS: dict[str, dict] = {
     "HackerNews":   {"url": "https://news.ycombinator.com/user?id={}", "found": [200], "not_found": [404]},
 }
 
-_REQUEST_DELAY = 0.5  # seconds between requests — polite rate limiting
+_REQUEST_DELAY = 0.1   # per-thread courtesy delay (was 0.5s sequential = 7.5s total)
+_MAX_WORKERS   = 8     # concurrent platform checks
 
 
 @dataclass
@@ -78,18 +80,22 @@ class SocialDiscovery:
         )
         logger.info("Starting social discovery for username: %s", username)
 
-        for platform, config in _PLATFORMS.items():
+        def _check(item):
+            platform, config = item
             url = config["url"].format(username)
-            result = self._check_platform(platform, username, url, config)
-
-            if result.found:
-                report.found.append(result)
-            elif result.status_code is None:
-                report.errors.append(result)
-            else:
-                report.not_found.append(result)
-
             time.sleep(_REQUEST_DELAY)
+            return self._check_platform(platform, username, url, config)
+
+        with ThreadPoolExecutor(max_workers=_MAX_WORKERS) as pool:
+            futures = {pool.submit(_check, item): item[0] for item in _PLATFORMS.items()}
+            for future in as_completed(futures):
+                result = future.result()
+                if result.found:
+                    report.found.append(result)
+                elif result.status_code is None:
+                    report.errors.append(result)
+                else:
+                    report.not_found.append(result)
 
         logger.info(
             "Social discovery complete for '%s': %d/%d platforms found.",

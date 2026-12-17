@@ -110,6 +110,11 @@ class IPIntelligence:
         )
         logger.info("Starting IP intelligence for: %s", ip)
 
+        if is_private:
+            report.notes = "Private/reserved address — external lookups skipped."
+            logger.info("IP %s is private — skipping external providers.", ip)
+            return report
+
         # --- Premium providers (run when keys present) ---
         if settings.IPINFO_TOKEN:
             self._query_ipinfo(ip, report)

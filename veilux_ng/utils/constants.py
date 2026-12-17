@@ -226,18 +226,13 @@ NIGERIAN_LANDLINE_MAP: dict[str, str] = {
     "078": "Kano",
     "079": "Hadejia (Jigawa)",
     # Plateau / Benue / Nasarawa / Kogi
-    "073": "Birnin Kebbi (Kebbi)",
     "040": "Lokoja (Kogi)",
     "041": "Makurdi (Benue)",
-    "044": "Awka (Anambra)",
-    "046": "Nnewi (Anambra)",
     "049": "Jos (Plateau)",
     # Ogun / Osun / Ekiti / Ondo
     "022": "Ibadan (Oyo)",
-    "035": "Asaba (Delta)",
-    "036": "Auchi (Edo)",
-    "037": "Ughelli (Delta)",
-    "038": "Ozoro (Delta)",
+    "023": "Abeokuta (Ogun)",
+    "034": "Ado-Ekiti (Ekiti)",
     # Abuja FCT
     "09":  "Abuja (FCT)",
 }
