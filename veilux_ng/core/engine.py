@@ -17,6 +17,7 @@ from veilux_ng.features.url_intelligence import URLIntelligence
 from veilux_ng.features.social_discovery import SocialDiscovery
 from veilux_ng.features.phone_analysis import PhoneAnalysis
 from veilux_ng.features.ip_intelligence import IPIntelligence
+from veilux_ng.features.google_dorking import GoogleDorking
 from veilux_ng.utils.validators import validate_phone, validate_url, validate_domain, validate_ip
 
 logger = get_logger("engine")
@@ -26,6 +27,7 @@ _SUPPORTED_FEATURES = frozenset([
     "ip_intelligence",
     "social_discovery",
     "url_intelligence",
+    "google_dorking",
 ])
 
 
@@ -77,8 +79,9 @@ class VeiluxEngine:
         self.ip_intelligence   = IPIntelligence()
         self.social_discovery  = SocialDiscovery()
         self.url_intelligence  = URLIntelligence()
+        self.google_dorking    = GoogleDorking()
         self.compliance        = ComplianceEngine()
-        logger.info("VeiluxEngine initialised — 4 modules loaded.")
+        logger.info("VeiluxEngine initialised — 5 modules loaded.")
 
     # ------------------------------------------------------------------
     # Public API
@@ -125,7 +128,7 @@ class VeiluxEngine:
             "ndpa_section": compliance_result.ndpa_section,
         }
         try:
-            result = self._dispatch(identifier, feature)
+            result = self._dispatch(identifier, feature, report.detected_type)
             report.results[feature] = result
         except ValidationError as exc:
             logger.warning("Module '%s' validation failed for '%s': %s", feature, identifier[:60], exc)
@@ -143,15 +146,17 @@ class VeiluxEngine:
             "username": ["social_discovery"],
         }
         features = feature_map.get(report.detected_type, ["url_intelligence"])
-        for feat in features:
+        # Always append google_dorking to every auto-detect run
+        for feat in features + ["google_dorking"]:
             self._run_single(identifier, feat, report)
 
-    def _dispatch(self, identifier: str, feature: str) -> Any:
+    def _dispatch(self, identifier: str, feature: str, detected_type: str = "") -> Any:
         dispatch_table = {
             "phone_analysis":   lambda i: self.phone_analysis.analyze(i),
             "ip_intelligence":  lambda i: self.ip_intelligence.analyze(i),
             "social_discovery": lambda i: self.social_discovery.discover(i),
             "url_intelligence": lambda i: self.url_intelligence.analyze(i),
+            "google_dorking":   lambda i: self.google_dorking.analyze(i, detected_type or None),
         }
         handler = dispatch_table.get(feature)
         if not handler:
@@ -193,11 +198,3 @@ class VeiluxEngine:
         # 5. Username fallback
         return "username"
 
-    @staticmethod
-    def _all_features() -> list[str]:
-        return [
-            "phone_analysis",
-            "ip_intelligence",
-            "social_discovery",
-            "url_intelligence",
-        ]

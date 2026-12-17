@@ -42,6 +42,11 @@ _COMPLIANCE_REGISTRY: dict[str, dict] = {
         "ndpa_section": "Section 31 (Public Data Exemption) — WHOIS and SSL are public.",
         "public": True,
     },
+    "google_dorking": {
+        "legal_basis": "Structured queries against publicly indexed web content via Google Search.",
+        "ndpa_section": "Section 31 (Public Data Exemption) — only publicly indexed pages are retrieved.",
+        "public": True,
+    },
 }
 
 
