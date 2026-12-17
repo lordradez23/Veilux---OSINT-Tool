@@ -13,39 +13,55 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 
 class Settings:
-    # Paths
-    BASE_DIR: Path  = BASE_DIR
-    LOGS_DIR: Path  = BASE_DIR / "logs"
+    BASE_DIR: Path = BASE_DIR
+    LOGS_DIR: Path = BASE_DIR / "logs"
 
     # IP Intelligence — optional premium providers
-    IPINFO_TOKEN: str        = os.getenv("IPINFO_TOKEN", "")
-    IPREGISTRY_API_KEY: str  = os.getenv("IPREGISTRY_API_KEY", "")
-    MAXMIND_ACCOUNT_ID: str  = os.getenv("MAXMIND_ACCOUNT_ID", "")
-    MAXMIND_LICENSE_KEY: str = os.getenv("MAXMIND_LICENSE_KEY", "")
-    SPUR_API_TOKEN: str      = os.getenv("SPUR_API_TOKEN", "")
+    @property
+    def IPINFO_TOKEN(self) -> str:        return os.getenv("IPINFO_TOKEN", "")
+    @property
+    def IPREGISTRY_API_KEY(self) -> str:  return os.getenv("IPREGISTRY_API_KEY", "")
+    @property
+    def MAXMIND_ACCOUNT_ID(self) -> str:  return os.getenv("MAXMIND_ACCOUNT_ID", "")
+    @property
+    def MAXMIND_LICENSE_KEY(self) -> str: return os.getenv("MAXMIND_LICENSE_KEY", "")
+    @property
+    def SPUR_API_TOKEN(self) -> str:      return os.getenv("SPUR_API_TOKEN", "")
 
     # Phone Intelligence — optional
-    VERIPHONE_API_KEY: str   = os.getenv("VERIPHONE_API_KEY", "")
+    @property
+    def VERIPHONE_API_KEY(self) -> str:   return os.getenv("VERIPHONE_API_KEY", "")
+
+    # Google Dorking — optional (SerpAPI)
+    @property
+    def SERPAPI_KEY(self) -> str:         return os.getenv("SERPAPI_KEY", "")
 
     # Logging
-    LOG_LEVEL: str       = os.getenv("LOG_LEVEL", "INFO")
+    @property
+    def LOG_LEVEL(self) -> str:           return os.getenv("LOG_LEVEL", "INFO")
 
     # Request settings
-    REQUEST_TIMEOUT: int = int(os.getenv("REQUEST_TIMEOUT", "10"))
-    MAX_RETRIES: int     = int(os.getenv("MAX_RETRIES", "2"))
-    CACHE_TTL: int       = int(os.getenv("CACHE_TTL", "3600"))
+    @property
+    def REQUEST_TIMEOUT(self) -> int:     return int(os.getenv("REQUEST_TIMEOUT", "10"))
+    @property
+    def MAX_RETRIES(self) -> int:         return int(os.getenv("MAX_RETRIES", "2"))
+    @property
+    def CACHE_TTL(self) -> int:           return int(os.getenv("CACHE_TTL", "3600"))
 
 
 class DevelopmentSettings(Settings):
-    LOG_LEVEL: str = "DEBUG"
+    @property
+    def LOG_LEVEL(self) -> str: return "DEBUG"
 
 
 class ProductionSettings(Settings):
-    LOG_LEVEL: str = "WARNING"
+    @property
+    def LOG_LEVEL(self) -> str: return "WARNING"
 
 
 class TestingSettings(Settings):
-    LOG_LEVEL: str = "ERROR"
+    @property
+    def LOG_LEVEL(self) -> str: return "ERROR"
 
 
 settings = Settings()
