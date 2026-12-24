@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 from urllib.parse import quote_plus, urlparse
 
-from veilux_ng.core.exceptions import ValidationError
+from veilux_ng.core.exceptions import NetworkError, ValidationError
 from veilux_ng.core.logger import get_logger
 from veilux_ng.core.result import ModuleResult
 from veilux_ng.utils.helpers import safe_request
@@ -91,8 +91,9 @@ class GoogleDorking:
         if not identifier.strip():
             raise ValidationError("Identifier cannot be empty.")
 
-        id_type = identifier_type or self._detect_type(identifier)
-        templates = _DORK_TEMPLATES.get(id_type, _DORK_TEMPLATES["username"])
+        # The engine passes the feature name when dorking is chosen explicitly
+        id_type = identifier_type if identifier_type in _DORK_TEMPLATES else self._detect_type(identifier)
+        templates = _DORK_TEMPLATES[id_type]
 
         report = GoogleDorkReport(
             module="google_dorking",
@@ -117,7 +118,6 @@ class GoogleDorking:
                 target = parsed.netloc or identifier
 
             query = template.replace("{q}", target)
-            queries_run.append(query)
 
             try:
                 if use_serpapi:
@@ -130,14 +130,21 @@ class GoogleDorking:
                     r.position = position
                     position += 1
                 all_results.extend(results)
+                queries_run.append(query)
 
+            except NetworkError as exc:
+                # Blocked or out of quota: the remaining queries would fail too.
+                logger.warning("Google dorking stopped: %s", exc)
+                report.error = str(exc)
+                break
             except Exception as exc:
+                report.error = f"Query failed: {query}"
                 logger.warning("Dork query failed [%s]: %s", query[:80], exc)
 
         report.results = all_results
         report.queries_run = queries_run
         report.total_results = len(all_results)
-        report.data_sources = ["serpapi" if use_serpapi else "google_scrape"]
+        report.data_sources = [] if not queries_run else ["serpapi" if use_serpapi else "google_scrape"]
 
         logger.info(
             "Google dorking complete for '%s' (%s): %d results across %d queries.",
@@ -156,8 +163,12 @@ class GoogleDorking:
             params={"q": query, "api_key": api_key, "num": 5, "hl": "en", "gl": "ng"},
             timeout=12,
         )
-        if not resp or resp.status_code != 200:
-            return []
+        if resp is None:
+            raise NetworkError("SerpAPI could not be reached.")
+        if resp.status_code != 200:
+            raise NetworkError(
+                f"SerpAPI refused the search (HTTP {resp.status_code}). Check SERPAPI_KEY and its quota."
+            )
         data = resp.json()
         results = []
         for item in data.get("organic_results", [])[:5]:
@@ -179,8 +190,7 @@ class GoogleDorking:
         try:
             from bs4 import BeautifulSoup
         except ImportError:
-            logger.warning("beautifulsoup4 not installed — scrape fallback unavailable.")
-            return []
+            raise NetworkError("beautifulsoup4 not installed — scrape fallback unavailable.")
 
         url = f"{_GOOGLE_URL}?q={quote_plus(query)}&num=5&hl=en&gl=ng"
         resp = safe_request(
@@ -197,8 +207,13 @@ class GoogleDorking:
             },
             timeout=12,
         )
-        if not resp or resp.status_code != 200:
-            return []
+        if resp is None:
+            raise NetworkError("Google could not be reached.")
+        if resp.status_code != 200:
+            raise NetworkError(
+                f"Google blocked the search (HTTP {resp.status_code}). "
+                "Set SERPAPI_KEY for reliable results."
+            )
 
         soup = BeautifulSoup(resp.text, "html.parser")
         results = []
@@ -226,6 +241,11 @@ class GoogleDorking:
                     position=0,
                 ))
 
+        if not results and "did not match any documents" not in resp.text:
+            raise NetworkError(
+                "Google returned a page without readable results. "
+                "Set SERPAPI_KEY for reliable results."
+            )
         return results
 
     # ------------------------------------------------------------------

@@ -4,14 +4,16 @@ NDPA Basis: Only publicly visible profiles are indexed (Section 31).
 Private/locked profiles are never accessed.
 """
 
+import re
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import as_completed
 from dataclasses import dataclass, field
 from typing import Optional
 
 from veilux_ng.core.exceptions import ValidationError
 from veilux_ng.core.logger import get_logger
 from veilux_ng.core.result import ModuleResult
+from veilux_ng.core.scan import ScanPool
 from veilux_ng.utils.helpers import safe_request
 from veilux_ng.utils.validators import validate_username
 
@@ -48,6 +50,7 @@ class ProfileResult:
     found: bool
     status_code: Optional[int] = None
     note: str = ""
+    unverified: bool = False
 
 
 @dataclass
@@ -56,6 +59,8 @@ class SocialDiscoveryReport(ModuleResult):
     found: list[ProfileResult] = field(default_factory=list)
     not_found: list[ProfileResult] = field(default_factory=list)
     errors: list[ProfileResult] = field(default_factory=list)
+    # The site answered but did not reveal whether the profile exists
+    unverified: list[ProfileResult] = field(default_factory=list)
 
     @property
     def total_found(self) -> int:
@@ -86,7 +91,7 @@ class SocialDiscovery:
             time.sleep(_REQUEST_DELAY)
             return self._check_platform(platform, username, url, config)
 
-        with ThreadPoolExecutor(max_workers=_MAX_WORKERS) as pool:
+        with ScanPool(max_workers=_MAX_WORKERS) as pool:
             futures = {pool.submit(_check, item): item[0] for item in _PLATFORMS.items()}
             for future in as_completed(futures):
                 result = future.result()
@@ -94,6 +99,8 @@ class SocialDiscovery:
                     report.found.append(result)
                 elif result.status_code is None:
                     report.errors.append(result)
+                elif result.unverified:
+                    report.unverified.append(result)
                 else:
                     report.not_found.append(result)
 
@@ -113,12 +120,17 @@ class SocialDiscovery:
                                  found=False, note="Request failed / timeout")
 
         if resp.status_code in config["found"]:
-            # Extra guard: some platforms return 200 for non-existent users
-            # with a "not found" body — check for common patterns
             if self._is_ghost_200(platform, resp.text):
                 return ProfileResult(platform=platform, username=username, url=url,
                                      found=False, status_code=resp.status_code,
                                      note="Profile page returned 200 but appears empty")
+            # Many platforms answer 200 for any name (login wall, app shell), but
+            # real profile pages carry the username in their title.
+            if not self._names_user(platform, username, resp.text):
+                return ProfileResult(platform=platform, username=username, url=url,
+                                     found=False, status_code=resp.status_code,
+                                     note="Site does not show whether this profile exists",
+                                     unverified=True)
             return ProfileResult(platform=platform, username=username, url=url,
                                  found=True, status_code=resp.status_code)
 
@@ -128,7 +140,19 @@ class SocialDiscovery:
 
         return ProfileResult(platform=platform, username=username, url=url,
                              found=False, status_code=resp.status_code,
-                             note=f"Unexpected status {resp.status_code}")
+                             note=f"Site refused the check (HTTP {resp.status_code})",
+                             unverified=True)
+
+    @staticmethod
+    def _names_user(platform: str, username: str, body: str) -> bool:
+        """True if the page's <title> or og:title mentions the username."""
+        if username.lower() in platform.lower():
+            return False   # the site's own name in the title would match
+        titles = re.findall(
+            r'<title[^>]*>(.*?)</title>|og:title"[^>]*content="([^"]*)', body, re.S | re.I
+        )
+        name = rf"(?<!\w){re.escape(username)}(?!\w)"
+        return any(re.search(name, " ".join(t), re.I) for t in titles)
 
     @staticmethod
     def _is_ghost_200(platform: str, body: str) -> bool:

@@ -1,9 +1,9 @@
 """
 VEILUX-NG: Integrated OSINT Framework
-Version: 3.0.0 | Author: Lordradeez.exe | NDPA 2023 Compliant
+Author: Lordradeez.exe | NDPA 2023 Compliant
 
-Four modules: Phone Intelligence, IP Intelligence,
-               Social Discovery, URL Intelligence.
+Five modules: Phone Intelligence, IP Intelligence,
+              Social Discovery, URL Intelligence, Google Dorking.
 """
 
 from veilux_ng.core.engine import VeiluxEngine

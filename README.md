@@ -227,6 +227,7 @@ See `config/.env.example`. All keys are optional — the system degrades gracefu
 | Variable | Module | Purpose |
 |---|---|---|
 | `SERPAPI_KEY` | Google Dorking | SerpAPI backend — 100 free searches/month. Falls back to HTML scrape without this. |
+| `URLHAUS_AUTH_KEY` | URL Intelligence | URLhaus malware feed — free key from https://auth.abuse.ch. Reported as "not checked" without it. |
 | `IPINFO_TOKEN` | IP Intelligence | Geolocation, company, ASN, privacy |
 | `IPREGISTRY_API_KEY` | IP Intelligence | Threat levels, carrier data |
 | `MAXMIND_ACCOUNT_ID` / `MAXMIND_LICENSE_KEY` | IP Intelligence | GeoIP2 Insights |

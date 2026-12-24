@@ -73,11 +73,11 @@ class TestExplicitFeatureSelection:
 
     def test_url_explicit(self, engine):
         with patch("veilux_ng.features.url_intelligence.URLIntelligence._check_ssl",
-                   return_value=(True, "CA", None)), \
+                   return_value=(True, "CA", None, None)), \
              patch("veilux_ng.features.url_intelligence.URLIntelligence._check_domain_age",
-                   return_value=(500, "Reg")), \
-             patch("veilux_ng.features.url_intelligence.URLIntelligence._check_threat_intel",
-                   return_value=False):
+                   return_value=(500, "Reg", None)), \
+             patch("veilux_ng.features.url_intelligence.URLIntelligence._check_all_threat_intel",
+                   return_value=(False, False, None, None)):
             report = engine.investigate("https://example.com", feature="url_intelligence")
         assert "url_intelligence" in report.results
 
@@ -109,12 +109,19 @@ class TestAutoDetectionRouting:
 
     def test_url_routes_to_url_intelligence(self, engine):
         with patch("veilux_ng.features.url_intelligence.URLIntelligence._check_ssl",
-                   return_value=(True, "CA", None)), \
+                   return_value=(True, "CA", None, None)), \
              patch("veilux_ng.features.url_intelligence.URLIntelligence._check_domain_age",
-                   return_value=(500, "Reg")), \
-             patch("veilux_ng.features.url_intelligence.URLIntelligence._check_threat_intel",
-                   return_value=False):
+                   return_value=(500, "Reg", None)), \
+             patch("veilux_ng.features.url_intelligence.URLIntelligence._check_all_threat_intel",
+                   return_value=(False, False, None, None)):
             report = engine.investigate("https://example.com")
+        assert "url_intelligence" in report.results
+
+    @pytest.mark.parametrize("feature", [None, "url_intelligence"])
+    def test_bare_domain_scanned_as_https_url(self, engine, feature):
+        with patch.object(engine.url_intelligence, "analyze") as analyze:
+            report = engine.investigate("example.com", feature=feature)
+        analyze.assert_called_once_with("https://example.com")
         assert "url_intelligence" in report.results
 
     def test_username_routes_to_social_discovery(self, engine):
@@ -161,16 +168,16 @@ class TestResultStructure:
 # Compliance
 # ------------------------------------------------------------------
 class TestCompliance:
-    def test_all_four_modules_compliant(self, engine):
+    def test_all_modules_compliant(self, engine):
         results = engine.compliance_report()
-        assert len(results) == 4
+        assert len(results) == 5
         assert all(r.is_compliant for r in results)
 
     def test_compliance_features_are_correct(self, engine):
         features = {r.feature for r in engine.compliance_report()}
         assert features == {
             "phone_analysis", "ip_intelligence",
-            "social_discovery", "url_intelligence",
+            "social_discovery", "url_intelligence", "google_dorking",
         }
 
     def test_retired_features_not_in_compliance(self, engine):

@@ -8,6 +8,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).parent.parent / ".env")
+load_dotenv(Path(__file__).parent / ".env")   # where the README says to put it
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -31,6 +32,10 @@ class Settings:
     # Phone Intelligence — optional
     @property
     def VERIPHONE_API_KEY(self) -> str:   return os.getenv("VERIPHONE_API_KEY", "")
+
+    # URL Intelligence — optional (abuse.ch)
+    @property
+    def URLHAUS_AUTH_KEY(self) -> str:    return os.getenv("URLHAUS_AUTH_KEY", "")
 
     # Google Dorking — optional (SerpAPI)
     @property

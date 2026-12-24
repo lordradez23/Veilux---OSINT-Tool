@@ -11,6 +11,7 @@ if sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 from veilux_ng.core.engine import InvestigationReport
+from veilux_ng.version import __version__
 
 C = colorama.Fore
 S = colorama.Style
@@ -24,12 +25,12 @@ _BANNER = r"""
 {R}{B} ╚████╔╝ ███████╗██║███████╗╚██████╔╝██╔╝ ██╗{W}   / | | | \ 
 {R}{B}  ╚═══╝  ╚══════╝╚═╝╚══════╝ ╚═════╝ ╚═╝  ╚═╝{W}  *  * *  *
 {RESET}
-{W}{B}VEILUX-NG v3.0.0 | By Lordradeez.exe | NDPA 2023 Compliant{RESET}
+{W}{B}VEILUX-NG v{V} | By Lordradeez.exe | NDPA 2023 Compliant{RESET}
 """
 
 
 def print_banner() -> None:
-    print(_BANNER.format(R=C.RED, W=C.WHITE, B=B, RESET=S.RESET_ALL))
+    print(_BANNER.format(R=C.RED, W=C.WHITE, B=B, RESET=S.RESET_ALL, V=__version__))
 
 
 def _divider(title: str = "") -> str:
@@ -122,6 +123,9 @@ def _format_result(feature: str, result) -> list[str]:
         lines.append(f"  Found on {G}{result.total_found}{R} platform(s):")
         for p in result.found:
             lines.append(f"    {G}[+]{R} {p.platform:<14} {p.url}")
+        if result.unverified:
+            names = ", ".join(p.platform for p in result.unverified)
+            lines.append(f"  {C.YELLOW}Unverified (site does not reveal if the profile exists): {names}{R}")
         if result.errors:
             lines.append(f"  {C.YELLOW}Unavailable: {len(result.errors)} platform(s) (timeout/blocked){R}")
 
@@ -137,8 +141,17 @@ def _format_result(feature: str, result) -> list[str]:
             lines.append(f"  Brand hit   : {C.RED}{result.impersonated_brand}{R}")
         for flag in result.flags:
             lines.append(f"    {C.RED}[!]{R} {flag}")
+        for warning in result.warnings:
+            lines.append(f"  {C.YELLOW}[!] {warning}{R}")
         if result.data_sources:
             lines.append(f"  Sources     : {G}{', '.join(result.data_sources)}{R}")
+
+    elif feature == "google_dorking":
+        lines.append(f"  Results     : {G}{result.total_results}{R} from {len(result.queries_run)} queries")
+        if result.error:
+            lines.append(f"  {C.RED}[!] {result.error}{R}")
+        for item in result.results:
+            lines.append(f"    {G}[+]{R} {item.title}\n        {item.url}")
 
     else:
         lines.append(f"  {str(result)}")

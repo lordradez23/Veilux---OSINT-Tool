@@ -1,6 +1,6 @@
 """
 VEILUX-NG Input Validators
-All user-supplied inputs are sanitised here before reaching the four modules.
+All user-supplied inputs are sanitised here before reaching the five modules.
 """
 
 import re

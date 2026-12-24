@@ -1,11 +1,11 @@
 """
 VEILUX-NG Demo Script
-Exercises all four intelligence modules with safe, public test data.
+Exercises four of the five intelligence modules (not Google Dorking) with safe, public test data.
 Run: python scripts/demo.py
 """
 
 from unittest.mock import patch, MagicMock
-from veilux_ng import VeiluxEngine
+from veilux_ng import VeiluxEngine, __version__
 
 engine = VeiluxEngine()
 DIVIDER = "=" * 60
@@ -17,7 +17,7 @@ def section(title: str) -> None:
 
 def run_demo() -> None:
     print(f"\n{DIVIDER}")
-    print("  VEILUX-NG v3.0.0 — Module Demo")
+    print(f"  VEILUX-NG v{__version__} — Module Demo")
     print(DIVIDER)
 
     # 1. Phone Intelligence
@@ -57,7 +57,7 @@ def run_demo() -> None:
     section("3. Social Discovery")
     found_resp = MagicMock()
     found_resp.status_code = 200
-    found_resp.text = "<html>profile page</html>"
+    found_resp.text = "<title>torvalds</title>"
     with patch("veilux_ng.features.social_discovery.safe_request", return_value=found_resp):
         r = engine.investigate("torvalds", feature="social_discovery")
     s = r.results.get("social_discovery")
@@ -70,11 +70,11 @@ def run_demo() -> None:
     # 4. URL Intelligence
     section("4. URL Intelligence")
     with patch("veilux_ng.features.url_intelligence.URLIntelligence._check_ssl",
-               return_value=(False, None, "No SSL found")), \
+               return_value=(False, None, None, "No SSL found")), \
          patch("veilux_ng.features.url_intelligence.URLIntelligence._check_domain_age",
-               return_value=(5, "Namecheap")), \
-         patch("veilux_ng.features.url_intelligence.URLIntelligence._check_threat_intel",
-               return_value=False):
+               return_value=(5, "Namecheap", None)), \
+         patch("veilux_ng.features.url_intelligence.URLIntelligence._check_all_threat_intel",
+               return_value=(False, False, None, None)):
         r = engine.investigate("http://paypa1.com/login", feature="url_intelligence")
     u = r.results.get("url_intelligence")
     if u:

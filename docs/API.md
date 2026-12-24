@@ -1,5 +1,5 @@
 # VEILUX-NG API Reference
-> Developer reference for the four intelligence modules.
+> Developer reference for the five intelligence modules.
 
 ---
 
@@ -34,13 +34,13 @@ class InvestigationReport:
 ```
 
 ### `compliance_report() → list[ComplianceResult]`
-Returns NDPA 2023 compliance status for all four modules.
+Returns NDPA 2023 compliance status for all five modules.
 
 ---
 
 ## ModuleResult (shared base)
 
-All four result dataclasses inherit from `ModuleResult`:
+All five result dataclasses inherit from `ModuleResult`:
 
 ```python
 @dataclass
@@ -114,7 +114,8 @@ class ModuleResult:
 | `username` | `str` | Input username |
 | `found` | `list[ProfileResult]` | Confirmed public profiles |
 | `not_found` | `list[ProfileResult]` | Platforms where profile was absent |
-| `errors` | `list[ProfileResult]` | Platforms that timed out or blocked |
+| `errors` | `list[ProfileResult]` | Platforms that gave no response |
+| `unverified` | `list[ProfileResult]` | Platforms that answered without revealing whether the profile exists |
 | `total_found` | `int` | Count of confirmed profiles |
 
 **Platforms checked (15):** GitHub, Twitter/X, Instagram, TikTok, Reddit, YouTube, LinkedIn, Pinterest, Snapchat, Nairaland, Twitch, Medium, Dev.to, Keybase, HackerNews
@@ -137,7 +138,9 @@ class ModuleResult:
 | `domain_age_days` | `int \| None` | Days since domain registration |
 | `ssl_valid` | `bool \| None` | SSL certificate validity |
 | `impersonated_brand` | `str \| None` | Brand being typosquatted |
-| `threat_intel_hit` | `bool` | Found in OpenPhish feed |
+| `threat_intel_hit` | `bool \| None` | Found in OpenPhish feed; `None` = not checked |
+| `urlhaus_hit` | `bool \| None` | Found in URLhaus feed; `None` = not checked (needs `URLHAUS_AUTH_KEY`) |
+| `warnings` | `list[str]` | Checks that could not be run |
 | `verdict` | `str` | Human-readable summary |
 
-**Note:** Risk scores are heuristic indicators. Only `threat_intel_hit=True` constitutes a confirmed threat feed match. All other findings require human review.
+**Note:** Risk scores are heuristic indicators. Only `threat_intel_hit=True` or `urlhaus_hit=True` constitutes a confirmed threat feed match. All other findings require human review.

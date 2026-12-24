@@ -53,7 +53,7 @@ class TestModuleResultBase:
 class TestDiscovery:
     @patch("veilux_ng.features.social_discovery.safe_request")
     def test_found_profile_on_200(self, mock_req):
-        mock_req.return_value = _mock_response(200, "<html>profile</html>")
+        mock_req.return_value = _mock_response(200, "<title>testuser (Test User)</title>")
         report = _discovery.discover("testuser")
         assert report.total_found > 0
 
@@ -84,3 +84,19 @@ class TestDiscovery:
         mock_req.return_value = _mock_response(403)
         report = _discovery.discover("testuser")
         assert report.total_found == 0
+        assert report.not_found == []
+        assert len(report.unverified) > 0
+
+    @pytest.mark.parametrize("body", ["<title>Instagram</title>", "", "<title>testuser2 page</title>"])
+    @patch("veilux_ng.features.social_discovery.safe_request")
+    def test_200_without_username_is_unverified(self, mock_req, body):
+        mock_req.return_value = _mock_response(200, body)
+        report = _discovery.discover("testuser")
+        assert report.found == []
+        assert len(report.unverified) > 0
+
+    @patch("veilux_ng.features.social_discovery.safe_request")
+    def test_site_name_is_not_taken_for_the_username(self, mock_req):
+        mock_req.return_value = _mock_response(200, "<title>Twitch</title>")
+        report = _discovery.discover("twitch")
+        assert "Twitch" in [r.platform for r in report.unverified]

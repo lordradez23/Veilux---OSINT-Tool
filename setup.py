@@ -2,7 +2,7 @@ from setuptools import setup, find_packages
 
 setup(
     name="veilux-ng",
-    version="3.0.0",
+    version="3.1.0",
     author="Lordradeez.exe",
     description="VEILUX-NG — Integrated OSINT Framework | NDPA 2023 Compliant",
     packages=find_packages(),

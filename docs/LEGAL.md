@@ -46,7 +46,7 @@ made public by the data subject or is mandated to be public by law.
 | Section 25 | Purpose Limitation | Data used only for stated OSINT purpose |
 | Section 26 | Storage Limitation | Logs do not retain personal data |
 | Section 27 | Integrity & Confidentiality | Secure logging; no sensitive data in logs |
-| Section 31 | Public Data Exemption | Primary basis for all four modules |
+| Section 31 | Public Data Exemption | Primary basis for all five modules |
 
 ---
 

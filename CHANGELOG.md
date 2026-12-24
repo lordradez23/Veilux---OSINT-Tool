@@ -1,5 +1,19 @@
 # Changelog
 
+## [3.1.0] — 2026
+
+### Fixed
+- Live page scanning, bare domains and `www.` handling in URL Intelligence
+- Social Discovery no longer reports a profile unless the page names the user; the rest are listed as `unverified`
+- URLhaus and OpenPhish report "not checked" instead of "clean" when the feed is unavailable; URLhaus now uses `URLHAUS_AUTH_KEY`
+- URLScan verdict is read from the full scan result
+- Google Dorking reports blocked searches instead of "no results"
+- Fewer false typosquatting matches on short brand names
+- Aborting a web scan stops it, and concurrent scans no longer share logs
+
+### Security
+- URL Intelligence refuses internal (non-public) addresses, including through redirects and page links
+
 ## [3.0.0] — 2025
 
 ### Added

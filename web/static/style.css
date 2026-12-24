@@ -603,6 +603,11 @@ nav, section, footer { position: relative; z-index: 10; }
   border-color: rgba(255,255,255,0.05);
   color: var(--text-dim);
 }
+.platform-badge.unverified {
+  background: rgba(245,158,11,0.05);
+  border: 1px dashed rgba(245,158,11,0.4);
+  color: #f59e0b;
+}
 .platform-badge.error {
   background: rgba(245,158,11,0.05);
   border-color: rgba(245,158,11,0.15);

@@ -1,6 +1,6 @@
 """
 VEILUX-NG Shared Result Base
-All four module result dataclasses inherit from ModuleResult,
+All five module result dataclasses inherit from ModuleResult,
 giving the engine and formatter a predictable shared surface.
 """
 
@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 
 @dataclass
 class ModuleResult:
-    """Minimal shared base for all four module result dataclasses."""
+    """Minimal shared base for all five module result dataclasses."""
     module: str
     input_value: str
     timestamp: str = field(

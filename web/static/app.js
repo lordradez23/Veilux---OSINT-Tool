@@ -11,7 +11,7 @@ const HINTS = {
   social_discovery: "Enter a username (alphanumeric, underscore, dot, dash — max 50 chars).",
   url_intelligence: "Enter a full URL starting with http:// or https://",
   google_dorking:   "Enter any identifier — phone, IP, username, domain, or URL — to run targeted Google dork queries.",
-  compliance:       "Viewing NDPA 2023 compliance status for all four modules.",
+  compliance:       "Viewing NDPA 2023 compliance status for all five modules.",
 };
 
 // ── Matrix rain ────────────────────────────────────────────────────────────
@@ -317,19 +317,26 @@ function renderSocial(body, r) {
   const platforms = [
     ...(r.found     || []).map(p => ({ ...p, status: "found" })),
     ...(r.not_found || []).map(p => ({ ...p, status: "not-found" })),
+    ...(r.unverified || []).map(p => ({ ...p, status: "unverified" })),
     ...(r.errors    || []).map(p => ({ ...p, status: "error" })),
   ];
+  const unverified = (r.unverified || []).length;
+  const failed     = (r.errors || []).length;
   body.innerHTML = `
     ${fieldRow(["username", r.username, "highlight"])}
     ${fieldRow(["found on", `${total} platform${total !== 1 ? "s" : ""}`, total > 0 ? "highlight" : "warn"])}
+    ${unverified ? fieldRow(["unverified", `${unverified} — these sites do not reveal whether the profile exists; open them to check`, "warn"]) : ""}
+    ${failed ? fieldRow(["unavailable", `${failed} — no response`, "warn"]) : ""}
   `;
   const grid = document.createElement("div");
   grid.className = "platform-grid";
   platforms.forEach(p => {
-    const el = document.createElement(p.status === "found" ? "a" : "div");
+    const linked = p.status === "found" || p.status === "unverified";
+    const el = document.createElement(linked ? "a" : "div");
     el.className = `platform-badge ${p.status}`;
-    if (p.status === "found") { el.href = p.url; el.target = "_blank"; el.rel = "noopener noreferrer"; }
-    el.innerHTML = `<span class="badge-dot"></span><span>${escHtml(p.platform)}</span>`;
+    if (p.note) el.title = p.note;
+    if (linked) { el.href = p.url; el.target = "_blank"; el.rel = "noopener noreferrer"; }
+    el.innerHTML = `<span class="badge-dot"></span><span>${escHtml(p.platform)}${p.status === "unverified" ? " ?" : ""}</span>`;
     grid.appendChild(el);
   });
   body.appendChild(grid);
@@ -363,9 +370,9 @@ function renderURL(body, r) {
     ["ext. links",    r.external_link_count || 0,                                                        ""],
     ["susp. links",   r.suspicious_link_count || 0,                                                      r.suspicious_link_count > 0 ? "danger" : "highlight"],
     ["brand hit",     r.impersonated_brand || "none",                                                    r.impersonated_brand ? "danger" : "highlight"],
-    ["openphish",     r.threat_intel_hit ? "HIT" : "clean",                                              r.threat_intel_hit ? "danger" : "highlight"],
-    ["urlhaus",       r.urlhaus_hit ? `HIT (${r.urlhaus_threat || "malware"})` : "clean",                r.urlhaus_hit ? "danger" : "highlight"],
-    ["urlscan",       r.urlscan_verdict || "—",                                                          r.urlscan_verdict === "malicious" || r.urlscan_verdict === "phishing" ? "danger" : r.urlscan_verdict === "clean" ? "highlight" : ""],
+    ["openphish",     feedLabel(r.threat_intel_hit),                                                     feedColor(r.threat_intel_hit)],
+    ["urlhaus",       feedLabel(r.urlhaus_hit, r.urlhaus_threat),                                        feedColor(r.urlhaus_hit)],
+    ["urlscan",       r.urlscan_verdict || "no data",                                                          r.urlscan_verdict === "malicious" || r.urlscan_verdict === "phishing" ? "danger" : r.urlscan_verdict === "clean" ? "highlight" : ""],
     ["sources",       (r.data_sources || []).join(", ") || "—",                                          ""],
   ];
   body.innerHTML = rows.map(fieldRow).join("");
@@ -387,6 +394,8 @@ function renderURL(body, r) {
       `<div class="flags-list" style="margin-top:0.8rem">${r.flags.map(f =>
         `<div class="flag-item">[!] ${escHtml(f)}</div>`).join("")}</div>`);
   }
+
+  if (r.warnings?.length) body.insertAdjacentHTML("beforeend", r.warnings.map(w => fieldRow(["note", w, "warn"])).join(""));
 
   // redirect chain
   if (r.redirect_chain?.length > 1) {
@@ -435,7 +444,10 @@ function renderDork(body, r) {
     fieldRow(["results found", r.total_results || 0,          r.total_results > 0 ? "highlight" : "warn"]),
   ].join("");
 
+  if (r.error) body.insertAdjacentHTML("beforeend", fieldRow(["search failed", r.error, "danger"]));
+
   if (!r.results || r.results.length === 0) {
+    if (r.error) return;
     body.insertAdjacentHTML("beforeend", `<div class="dork-empty">No indexed results found for the given queries.</div>`);
     return;
   }
@@ -522,6 +534,17 @@ function riskHex(s) {
   if (s >= 45) return "#f97316";
   if (s >= 20) return "#f59e0b";
   return "#00ff88";
+}
+
+// null means the feed could not be checked, which is not the same as clean
+function feedLabel(hit, threat) {
+  if (hit == null) return "not checked";
+  return hit ? `HIT${threat ? ` (${threat})` : ""}` : "not listed";
+}
+
+function feedColor(hit) {
+  if (hit == null) return "warn";
+  return hit ? "danger" : "highlight";
 }
 
 function threatColor(l) {
