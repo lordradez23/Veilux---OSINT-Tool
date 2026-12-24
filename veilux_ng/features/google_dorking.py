@@ -255,7 +255,7 @@ class GoogleDorking:
     @staticmethod
     def _detect_type(identifier: str) -> str:
         cleaned = re.sub(r"[\s\-()+]", "", identifier)
-        if re.match(r"^(\+?234|0)[789]\d{9}$", cleaned):
+        if re.match(r"^(\+?234|0)[2789]\d{9}$", cleaned):
             return "phone"
         try:
             import ipaddress

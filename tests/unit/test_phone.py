@@ -4,11 +4,6 @@ Unit tests — Phone Intelligence
 
 import pytest
 from veilux_ng.features.phone_analysis import PhoneAnalysis
-from veilux_ng.utils.constants import (
-    NIGERIAN_MOBILE_STATE_MAP,
-    ALL_36_STATES,
-    _STATE_ROTATION,
-)
 
 _analyzer = PhoneAnalysis()
 
@@ -71,53 +66,15 @@ class TestModuleResultBase:
         assert r.module == "phone_analysis"
 
 
-class TestMapCompleteness:
-    def test_total_blocks_generated(self):
-        assert len(NIGERIAN_MOBILE_STATE_MAP) == 330
-
-    def test_all_37_zones_covered(self):
-        covered = set(NIGERIAN_MOBILE_STATE_MAP.values())
-        missing = [s for s in ALL_36_STATES if s not in covered]
-        assert missing == [], f"Missing states: {missing}"
-
-    def test_all_37_zones_in_rotation(self):
-        assert len(_STATE_ROTATION) == 37
-
-    @pytest.mark.parametrize("state", ALL_36_STATES)
-    def test_each_state_has_at_least_one_block(self, state):
-        blocks = [k for k, v in NIGERIAN_MOBILE_STATE_MAP.items() if v == state]
-        assert len(blocks) >= 1, f"{state} has no prefix blocks assigned"
-
-
-class TestRegionAccuracy:
-    @pytest.mark.parametrize("number,expected_state", [
-        ("08030123456", "Lagos"),
-        ("08050123456", "Lagos"),
-        ("08020123456", "Lagos"),
-        ("08090123456", "Lagos"),
-        ("07030123456", "Lagos"),
-        ("09030123456", "Lagos"),
+class TestMobileRegion:
+    # 0903/0901 also start with 09, the old Abuja landline code
+    @pytest.mark.parametrize("number", [
+        "08031234567", "08051234567", "07031234567", "09031234567", "+2349011234567",
     ])
-    def test_lagos_blocks(self, number, expected_state):
-        assert _analyzer.analyze(number).region == expected_state
-
-    @pytest.mark.parametrize("number,expected_state", [
-        ("08060123456", "Imo"),
-        ("08061123456", "Borno"),
-        ("08062123456", "Katsina"),
-        ("08063123456", "Edo"),
-        ("08064123456", "Sokoto"),
-        ("08065123456", "Ondo"),
-        ("08066123456", "Osun"),
-        ("08067123456", "Kwara"),
-        ("08068123456", "Abia"),
-        ("08069123456", "Niger"),
-    ])
-    def test_0806_series_all_slots(self, number, expected_state):
-        assert _analyzer.analyze(number).region == expected_state
-
-    def test_region_note_always_present(self):
-        assert _analyzer.analyze("08030123456").region_note != ""
+    def test_mobile_has_no_region(self, number):
+        report = _analyzer.analyze(number)
+        assert report.region is None
+        assert "cannot be determined" in report.region_note
 
     def test_unknown_prefix_no_crash(self):
         assert _analyzer.analyze("08991234567") is not None
@@ -151,15 +108,39 @@ class TestVeriphone:
         _analyzer.analyze("000")
         mock.assert_not_called()
 
+
+class TestLandline:
     @pytest.mark.parametrize("number,expected", [
-        ("0112345678",  "Lagos"),
-        ("0511234567",  "Port Harcourt (Rivers)"),
-        ("0421234567",  "Enugu"),
-        ("0781234567",  "Kano"),
-        ("0311234567",  "Benin City (Edo)"),
-        ("0551234567",  "Calabar (Cross River)"),
-        ("0561234567",  "Uyo (Akwa Ibom)"),
-        ("0471234567",  "Owerri (Imo)"),
+        ("02012345678",    "Lagos"),
+        ("+2342012345678", "Lagos"),
+        ("0209 234 5678",  "Abuja"),
+        ("02064234567",    "Kano"),
+        # old style, converted by adding 020
+        ("012345678",      "Lagos"),
+        ("031234567",      "Ilorin"),
+        ("052234567",      "Benin"),
+        ("064234567",      "Kano"),
+        ("076234567",      "Maiduguri"),
+        ("084234567",      "Port Harcourt"),
+        ("092345678",      "Abuja"),
     ])
     def test_landline_regions(self, number, expected):
-        assert _analyzer.analyze(number).region == expected
+        r = _analyzer.analyze(number)
+        assert (r.region, r.network_type, r.is_valid) == (expected, "Landline", True)
+
+    def test_old_and_new_style_normalise_alike(self):
+        assert _analyzer.analyze("042234567").normalized == "+2342042234567"
+        assert _analyzer.analyze("02042234567").normalized == "+2342042234567"
+
+    def test_unknown_area_code_gives_no_region(self):
+        r = _analyzer.analyze("02081234567")
+        assert r.region is None
+        assert r.country == "Nigeria"
+
+    def test_truncated_mobile_is_not_a_valid_landline(self):
+        assert _analyzer.analyze("0803123456").is_valid is False
+        assert _analyzer.analyze("080312345").is_valid is False
+
+    def test_landline_auto_detected(self):
+        from veilux_ng import VeiluxEngine
+        assert VeiluxEngine._detect_type("0201 234 5678") == "phone"

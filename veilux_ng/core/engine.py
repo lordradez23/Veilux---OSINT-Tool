@@ -184,7 +184,7 @@ class VeiluxEngine:
         cleaned = re.sub(r"[\s\-()+]", "", identifier)
 
         # 1. Nigerian phone
-        if re.match(r"^(\+?234|0)[789]\d{9}$", cleaned):
+        if re.match(r"^(\+?234|0)[2789]\d{9}$", cleaned):
             return "phone"
 
         # 2. IP address — must come before domain to avoid misclassifying IPs

@@ -67,8 +67,8 @@ class ModuleResult:
 | `network_type` | `str` | Mobile or Landline |
 | `carrier_name` | `str \| None` | MTN, Glo, Airtel, 9mobile, etc. |
 | `country` | `str \| None` | Country name |
-| `region` | `str \| None` | Nigerian state of initial registration |
-| `region_note` | `str` | Accuracy caveat (portability disclaimer) |
+| `region` | `str \| None` | Landline area; always `None` for mobile numbers |
+| `region_note` | `str` | How the region was found, or why there is none |
 | `prefix` | `str \| None` | 4-digit NCC prefix |
 | `timezones` | `list \| None` | IANA timezone(s) |
 | `scam_reports` | `int \| None` | Reports from shouldianswer.net |

@@ -22,7 +22,7 @@
 
 | # | Module | Input | Description |
 |---|--------|-------|-------------|
-| 1 | Phone Intelligence | Nigerian phone number | Carrier, region, network type from NCC public prefix tables |
+| 1 | Phone Intelligence | Nigerian phone number | Carrier and network type from NCC public prefix tables; area for landlines (phonenumbers library) |
 | 2 | IP Intelligence | IPv4 or IPv6 address | Geolocation, ISP, ASN, proxy/VPN/Tor detection |
 | 3 | Social Discovery | Username | Public profile search across 15 platforms |
 | 4 | URL Intelligence | URL | Full live web scan — SSL, WHOIS, redirect chain, page content, threat feeds, link probing |
@@ -198,7 +198,7 @@ Google Dorking runs automatically alongside every auto-detect scan.
     ├── utils/
     │   ├── validators.py  # Input sanitisation
     │   ├── helpers.py     # Shared utilities (levenshtein, safe_request)
-    │   └── constants.py   # Nigerian carrier/state maps, KNOWN_BRANDS list
+    │   └── constants.py   # Nigerian carrier map, KNOWN_BRANDS list
     ├── main.py            # CLI entry point
     └── version.py         # Version: 3.1.0
 ```

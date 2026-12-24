@@ -23,7 +23,7 @@ class ComplianceResult:
 # Legal basis registry — maps each feature to its NDPA exemption
 _COMPLIANCE_REGISTRY: dict[str, dict] = {
     "phone_analysis": {
-        "legal_basis": "Carrier/state derived from public NCC prefix allocation tables.",
+        "legal_basis": "Carrier derived from public NCC prefix allocation tables.",
         "ndpa_section": "Section 31 (Public Data Exemption) — prefix data is publicly published by NCC.",
         "public": True,
     },

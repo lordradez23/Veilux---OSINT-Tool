@@ -17,7 +17,7 @@ made public by the data subject or is mandated to be public by law.
 - **Data processed:** Carrier prefix, state of initial registration (from NCC public tables)
 - **Legal basis:** Section 31 — NCC prefix allocation is publicly published regulatory data
 - **Consent required:** No — prefix data is not personal data
-- **Limitation:** No real-time location tracking. Region reflects initial registration state; number portability means the subscriber may have moved.
+- **Limitation:** No real-time location tracking. No region is given for mobile numbers, because the number does not reveal one.
 
 ### 2. IP Intelligence
 - **Data processed:** City-level geolocation, ISP, ASN, proxy/VPN indicators

@@ -7,6 +7,9 @@ import re
 import ipaddress
 from urllib.parse import urlparse
 
+# Landline as dialled before Nigeria put 020 in front of every area code (01..., 042..., 084...)
+OLD_LANDLINE = r"^(0[1-7]\d{6,8}|0[89]\d{7})$"
+
 
 def validate_ip(ip: str) -> bool:
     """Return True if ip is a valid IPv4 or IPv6 address."""
@@ -21,14 +24,13 @@ def validate_phone(phone: str) -> bool:
     """
     Return True if phone matches a Nigerian mobile OR landline number.
     Mobile : 08031234567 | +2348031234567 | 2348031234567
-    Landline: 01XXXXXXX (Lagos 8-digit) | 0XX-XXXXXXX (7-9 digits)
+    Landline: 02012345678 | +2342012345678 | old style 012345678, 042234567
     """
     cleaned = re.sub(r"[\s\-()]", "", phone)
     # Mobile: starts with 0[7-9] and is 11 digits, or +234/234 prefix
     mobile = r"^(\+?234|0)[789]\d{9}$"
-    # Landline: starts with 0[1-7] and is 7-10 digits total
-    landline = r"^0[1-7]\d{6,8}$"
-    return bool(re.match(mobile, cleaned) or re.match(landline, cleaned))
+    landline = r"^(\+?234|0)2\d{9}$"
+    return any(re.match(p, cleaned) for p in (mobile, landline, OLD_LANDLINE))
 
 
 def validate_url(url: str) -> bool:

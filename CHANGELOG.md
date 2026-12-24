@@ -8,6 +8,8 @@
 - URLhaus and OpenPhish report "not checked" instead of "clean" when the feed is unavailable; URLhaus now uses `URLHAUS_AUTH_KEY`
 - URLScan verdict is read from the full scan result
 - Google Dorking reports blocked searches instead of "no results"
+- Phone Intelligence no longer shows a state for mobile numbers: the mapping had no real source
+- Landline areas come from the `phonenumbers` library (most of the old table was wrong); current `02…` landline numbers are accepted
 - Fewer false typosquatting matches on short brand names
 - Aborting a web scan stops it, and concurrent scans no longer share logs
 
