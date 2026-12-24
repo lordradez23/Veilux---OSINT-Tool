@@ -28,7 +28,7 @@ def export_json(report, path: str) -> Path:
     dest.parent.mkdir(parents=True, exist_ok=True)
     with dest.open("w", encoding="utf-8") as fh:
         json.dump(report.to_dict(), fh, indent=2, ensure_ascii=False, default=str)
-    logger.info("Report exported as JSON to %s", dest)
+    logger.info("Report exported as JSON.")
     return dest
 
 
@@ -43,5 +43,5 @@ def export_txt(report, formatted_str: str, path: str) -> Path:
     with dest.open("w", encoding="utf-8") as fh:
         fh.write(strip_ansi(formatted_str))
         fh.write("\n")
-    logger.info("Report exported as TXT to %s", dest)
+    logger.info("Report exported as TXT.")
     return dest

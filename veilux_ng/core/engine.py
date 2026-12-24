@@ -103,12 +103,12 @@ class VeiluxEngine:
                     f"Supported: {sorted(_SUPPORTED_FEATURES)}"
                 )
             report = InvestigationReport(identifier=identifier, detected_type=feature)
-            logger.info("Investigation started: identifier='%s' feature='%s'", identifier[:60], feature)
+            logger.info("Investigation started: feature='%s'", feature)
             self._run_single(identifier, feature, report)
         else:
             detected_type = self._detect_type(identifier)
             report = InvestigationReport(identifier=identifier, detected_type=detected_type)
-            logger.info("Investigation started: identifier='%s' type='%s'", identifier[:60], detected_type)
+            logger.info("Investigation started: type='%s'", detected_type)
             self._run_all(identifier, report)
 
         return report
@@ -123,8 +123,7 @@ class VeiluxEngine:
 
     def _run_single(self, identifier: str, feature: str, report: InvestigationReport) -> None:
         check_aborted()
-        self.compliance.assert_compliant(feature)
-        compliance_result = self.compliance.check(feature)
+        compliance_result = self.compliance.assert_compliant(feature)
         report.compliance[feature] = {
             "legal_basis":  compliance_result.legal_basis,
             "ndpa_section": compliance_result.ndpa_section,
@@ -133,10 +132,10 @@ class VeiluxEngine:
             result = self._dispatch(identifier, feature, report.detected_type)
             report.results[feature] = result
         except ValidationError as exc:
-            logger.warning("Module '%s' validation failed for '%s': %s", feature, identifier[:60], exc)
+            logger.warning("Module '%s' rejected the input.", feature)
             report.errors[feature] = str(exc)
         except Exception as exc:
-            logger.error("Module '%s' failed for '%s': %s", feature, identifier[:60], exc)
+            logger.error("Module '%s' failed (%s).", feature, type(exc).__name__)
             report.errors[feature] = str(exc)
 
     def _run_all(self, identifier: str, report: InvestigationReport) -> None:

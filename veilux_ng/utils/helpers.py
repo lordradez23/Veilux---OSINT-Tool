@@ -118,13 +118,14 @@ def safe_request(
                 return session.request(
                     method, url, headers=headers, timeout=timeout, **kwargs
                 )
-        except ValidationError as exc:
-            logger.warning("Request refused [%s]: %s", url, exc)
+        except ValidationError:
+            logger.warning("Request refused: non-public address", stacklevel=2)
             return None
         except requests.exceptions.RequestException as exc:
             logger.warning(
-                "Request failed [%s] attempt %d/%d: %s",
-                url, attempt + 1, retries + 1, exc,
+                "Request failed (%s), attempt %d/%d",
+                type(exc).__name__, attempt + 1, retries + 1,
+                stacklevel=2,   # name the calling function, since the URL is not logged
             )
             if attempt < retries:
                 time.sleep(1.5 ** attempt)

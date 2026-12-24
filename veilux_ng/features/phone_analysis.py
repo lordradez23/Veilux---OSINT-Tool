@@ -1,6 +1,6 @@
 """
 VEILUX-NG Feature 4: Nigerian Phone Number Analysis
-NDPA Basis: Carrier derived from NCC public prefix allocation tables (Section 31).
+NDPA Basis: Operator taken from NCC's public Mobile Number Allocation Table (Section 31).
 No real-time location tracking. No personal data stored.
 
 Region accuracy notes:
@@ -19,15 +19,20 @@ from phonenumbers import geocoder, carrier, timezone as pn_timezone
 
 from veilux_ng.core.logger import get_logger
 from veilux_ng.core.result import ModuleResult
-from veilux_ng.utils.constants import NIGERIAN_CARRIER_MAP
+from veilux_ng.utils.constants import NCC_ALLOCATION, NCC_SPECIAL_SERVICES
 from veilux_ng.utils.helpers import safe_request
 from veilux_ng.utils.validators import OLD_LANDLINE, validate_phone
 
 logger = get_logger("phone_analysis")
 
 _NIGERIA_CODE = "NG"
-_SCAM_CHECK_URL = "https://api.shouldianswer.net/v1/phone/{}"
 _VERIPHONE_URL = "https://api.veriphone.io/v2/verify"
+
+_OWNER_NOTE = (
+    "Not looked up. SIM registration records are confidential, and operators may "
+    "release them only with the subscriber's written consent (NCC Registration of "
+    "Telephone Subscribers Regulations 2021, reg. 9 and 10)."
+)
 
 
 @dataclass
@@ -42,8 +47,10 @@ class PhoneReport(ModuleResult):
     region_note: str = ""
     prefix: Optional[str] = None
     timezones: Optional[list] = None
-    scam_reports: Optional[int] = None
-    scam_score: Optional[float] = None
+    carrier_source: str = ""
+    local_format: str = ""
+    international_format: str = ""
+    owner_note: str = ""
     veriphone_valid: Optional[bool] = None
     veriphone_line_type: Optional[str] = None
     veriphone_carrier: Optional[str] = None
@@ -77,18 +84,24 @@ class PhoneAnalysis:
 
         parsed = phonenumbers.parse(normalized, _NIGERIA_CODE)
         is_valid = phonenumbers.is_valid_number(parsed)
-        carrier_name = carrier.name_for_number(parsed, "en") or None
         timezones = list(pn_timezone.time_zones_for_number(parsed))
 
-        # --- Carrier fallback (mobile only) ---
-        if not carrier_name and not is_landline:
-            carrier_name = NIGERIAN_CARRIER_MAP.get(prefix_4, "Unknown")
+        # --- Operator ---
+        notes = ""
+        if is_landline:
+            carrier_name, carrier_source, network_type = "Landline", "", "Landline"
+        elif prefix_4 in NCC_SPECIAL_SERVICES:
+            carrier_name, network_type = NCC_SPECIAL_SERVICES[prefix_4], "Special service"
+            carrier_source = "NCC allocation table"
+        else:
+            network_type = "Mobile"
+            carrier_name, carrier_source = self._operator(local, parsed)
+            if carrier_name is None:
+                carrier_name, is_valid = "Not allocated", False
+                notes = "NCC lists this number block as withdrawn, returned or not allocated."
 
         # --- Region resolution ---
         region, region_note = self._resolve_region(parsed, is_landline)
-
-        # --- Scam check ---
-        scam_reports, scam_score = self._check_scam(normalized)
 
         vp_valid, vp_line_type, vp_carrier, vp_country = self._check_veriphone(normalized)
 
@@ -98,25 +111,43 @@ class PhoneAnalysis:
             raw_input=raw,
             normalized=normalized,
             is_valid=is_valid,
-            carrier_name=carrier_name if not is_landline else "Landline",
-            network_type="Landline" if is_landline else "Mobile",
+            carrier_name=carrier_name,
+            carrier_source=carrier_source,
+            network_type=network_type,
+            local_format=phonenumbers.format_number(
+                parsed, phonenumbers.PhoneNumberFormat.NATIONAL),
+            international_format=phonenumbers.format_number(
+                parsed, phonenumbers.PhoneNumberFormat.INTERNATIONAL),
+            owner_note=_OWNER_NOTE,
             country="Nigeria",
             region=region,
             region_note=region_note,
             prefix=prefix_4,
             timezones=timezones,
-            scam_reports=scam_reports,
-            scam_score=scam_score,
+            notes=notes,
             veriphone_valid=vp_valid,
             veriphone_line_type=vp_line_type,
             veriphone_carrier=vp_carrier,
             veriphone_country=vp_country,
         )
         logger.info(
-            "Phone analysis: %s → carrier=%s region=%s",
-            prefix_4, report.carrier_name, region,
+            "Phone analysis complete: carrier=%s", report.carrier_name,
         )
         return report
+
+    # ------------------------------------------------------------------
+    # Operator
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _operator(local: str, parsed: phonenumbers.PhoneNumber) -> tuple[Optional[str], str]:
+        """Return (operator, source); operator is None if NCC has not allocated the block."""
+        for length in (5, 4):
+            if local[:length] in NCC_ALLOCATION:
+                return NCC_ALLOCATION[local[:length]], "NCC allocation table"
+        # Ranges opened since NCC last updated the table
+        name = carrier.name_for_number(parsed, "en")
+        return (name, "phonenumbers library") if name else ("Unknown", "")
 
     # ------------------------------------------------------------------
     # Region resolution
@@ -165,9 +196,9 @@ class PhoneAnalysis:
     @staticmethod
     def _check_veriphone(normalized: str) -> tuple[Optional[bool], Optional[str], Optional[str], Optional[str]]:
         from config.settings import settings
-        params: dict = {"phone": normalized}
-        if settings.VERIPHONE_API_KEY:
-            params["key"] = settings.VERIPHONE_API_KEY
+        if not settings.VERIPHONE_API_KEY:
+            return None, None, None, None
+        params = {"phone": normalized, "key": settings.VERIPHONE_API_KEY}
         resp = safe_request(_VERIPHONE_URL, params=params, timeout=8)
         if resp and resp.status_code == 200:
             try:
@@ -183,18 +214,3 @@ class PhoneAnalysis:
                 pass
         return None, None, None, None
 
-    # ------------------------------------------------------------------
-    # Scam check
-    # ------------------------------------------------------------------
-
-    @staticmethod
-    def _check_scam(normalized: str) -> tuple[Optional[int], Optional[float]]:
-        number = normalized.lstrip("+")
-        resp = safe_request(_SCAM_CHECK_URL.format(number), timeout=6)
-        if resp and resp.status_code == 200:
-            try:
-                data = resp.json()
-                return data.get("reports", 0), data.get("score", 0.0)
-            except Exception:
-                pass
-        return None, None

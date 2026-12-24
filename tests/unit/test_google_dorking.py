@@ -26,6 +26,8 @@ def _page(text, status=200):
 
 def test_block_is_reported_and_stops():
     report, req = _run(_page("", 429))
+    assert len(report.search_links) == 4
+    assert report.search_links[0]["url"].endswith("?q=site%3Aexample.com")
     assert "429" in report.error
     assert report.queries_run == [] and report.data_sources == []
     assert req.call_count == 1

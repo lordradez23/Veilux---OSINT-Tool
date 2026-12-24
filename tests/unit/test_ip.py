@@ -174,3 +174,22 @@ class TestRiskScoring:
         r = self._report()
         IPIntelligence._calculate_risk(r)
         assert r.risk_score >= 10
+
+
+class TestExposure:
+    def _analyze(self, resp):
+        def fake(url, **kwargs):
+            return resp if "internetdb" in url else None
+        with patch("veilux_ng.features.ip_intelligence.safe_request", side_effect=fake):
+            return IPIntelligence().analyze("8.8.8.8")
+
+    def test_ports_and_cves_reported(self):
+        resp = MagicMock(status_code=200)
+        resp.json.return_value = {"ports": [443, 22], "hostnames": ["a.example"], "vulns": ["CVE-2024-1"]}
+        r = self._analyze(resp)
+        assert (r.open_ports, r.known_vulns) == ([22, 443], ["CVE-2024-1"])
+        assert any("not confirmed" in f for f in r.risk_flags)
+
+    def test_nothing_on_record_differs_from_not_checked(self):
+        assert self._analyze(MagicMock(status_code=404)).open_ports == []
+        assert self._analyze(None).open_ports is None

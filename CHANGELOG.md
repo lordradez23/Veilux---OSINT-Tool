@@ -2,7 +2,17 @@
 
 ## [3.1.0] — 2026
 
+### Changed
+- New web interface: results lead with the main findings, and the terminal stays beside them
+- Operators come from NCC's Mobile Number Allocation Table, including withdrawn blocks
+- Social Discovery covers 21 platforms, uses official APIs where they exist, and lists the names shown on profiles
+- IP Intelligence shows open ports, host names and known CVEs from Shodan InternetDB
+- URL Intelligence shows server IPs and missing security headers, and checks links faster
+- Google Dorking gives every search as a link, for when Google blocks automated searches
+
 ### Fixed
+- Removed the scam report count: the service rejects requests without a key, which was shown as 0 reports
+- "Login form" now means a form with a password field
 - Live page scanning, bare domains and `www.` handling in URL Intelligence
 - Social Discovery no longer reports a profile unless the page names the user; the rest are listed as `unverified`
 - URLhaus and OpenPhish report "not checked" instead of "clean" when the feed is unavailable; URLhaus now uses `URLHAUS_AUTH_KEY`
@@ -14,6 +24,7 @@
 - Aborting a web scan stops it, and concurrent scans no longer share logs
 
 ### Security
+- Logs no longer contain API keys, URLs or anything that was searched for
 - URL Intelligence refuses internal (non-public) addresses, including through redirects and page links
 
 ## [3.0.0] — 2025

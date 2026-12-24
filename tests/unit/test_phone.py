@@ -109,6 +109,36 @@ class TestVeriphone:
         mock.assert_not_called()
 
 
+class TestNccAllocation:
+    # From https://ncc.gov.ng/operators/mobile-number-allocation-table
+    @pytest.mark.parametrize("number,operator", [
+        ("07041234567", "MTN"), ("07071234567", "MTN"), ("09041234567", "Airtel"),
+        ("09151234567", "Glo"), ("08041234567", "M-Tel"), ("08010123456", "MAFAB"),
+        ("07020123456", "Smile"), ("07025123456", "MTN (formerly Visafone)"),
+    ])
+    def test_operator(self, number, operator):
+        r = _analyzer.analyze(number)
+        assert (r.carrier_name, r.carrier_source, r.is_valid) == (operator, "NCC allocation table", True)
+
+    @pytest.mark.parametrize("number", ["07091234567", "08191234567", "07021123456", "08015123456"])
+    def test_withdrawn_or_unallocated_block_is_not_valid(self, number):
+        r = _analyzer.analyze(number)
+        assert (r.carrier_name, r.is_valid) == ("Not allocated", False)
+        assert "NCC lists" in r.notes
+
+    @pytest.mark.parametrize("number", ["07001234567", "08001234567"])
+    def test_shared_ranges_name_no_operator(self, number):
+        r = _analyzer.analyze(number)
+        assert r.network_type == "Special service"
+        assert "shared" in r.carrier_name
+
+    def test_range_newer_than_the_table_uses_the_library(self):
+        assert _analyzer.analyze("09101234567").carrier_source == "phonenumbers library"
+
+    def test_owner_is_never_looked_up(self):
+        assert "confidential" in _analyzer.analyze("08031234567").owner_note
+
+
 class TestLandline:
     @pytest.mark.parametrize("number,expected", [
         ("02012345678",    "Lagos"),

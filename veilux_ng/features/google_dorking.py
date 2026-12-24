@@ -37,7 +37,7 @@ _DORK_TEMPLATES: dict[str, list[str]] = {
         '"{q}"',
         '"{q}" site:shodan.io OR site:censys.io',
         '"{q}" abuse OR malware OR spam',
-        'ip:"{q}" inurl:report',
+        '"{q}" inurl:report',
     ],
     "username": [
         '"{q}" site:github.com OR site:twitter.com OR site:linkedin.com',
@@ -49,13 +49,13 @@ _DORK_TEMPLATES: dict[str, list[str]] = {
         'site:{q}',
         'inurl:{q} login OR admin OR dashboard',
         '"{q}" email OR contact OR "about us"',
-        'related:{q}',
+        'site:{q} filetype:pdf OR filetype:xlsx OR filetype:docx',
     ],
     "url": [
         'site:{q}',
         'inurl:{q}',
         '"{q}" review OR scam OR phishing',
-        'cache:{q}',
+        '"{q}" -site:{q}',
     ],
 }
 
@@ -73,6 +73,8 @@ class DorkResult:
 class GoogleDorkReport(ModuleResult):
     identifier: str = ""
     identifier_type: str = ""
+    # Every query as a link to open by hand: [{"query": ..., "url": ...}]
+    search_links: list[dict] = field(default_factory=list)
     results: list[DorkResult] = field(default_factory=list)
     queries_run: list[str] = field(default_factory=list)
     total_results: int = 0
@@ -110,15 +112,18 @@ class GoogleDorking:
         queries_run: list[str] = []
         position = 1
 
-        for template in templates:
-            # For domain/url types strip the scheme for cleaner dorks
-            target = identifier
-            if id_type in ("domain", "url"):
-                parsed = urlparse(identifier if "://" in identifier else f"http://{identifier}")
-                target = parsed.netloc or identifier
+        # For domain/url types strip the scheme for cleaner dorks
+        target = identifier
+        if id_type in ("domain", "url"):
+            parsed = urlparse(identifier if "://" in identifier else f"http://{identifier}")
+            target = parsed.netloc or identifier
+        queries = [template.replace("{q}", target) for template in templates]
+        report.search_links = [
+            {"query": q, "url": f"{_GOOGLE_URL}?q={quote_plus(q)}"} for q in queries
+        ]
 
-            query = template.replace("{q}", target)
-
+        for number, query in enumerate(queries, 1):
+            logger.info("Search %d of %d", number, len(queries))
             try:
                 if use_serpapi:
                     results = self._serpapi_search(query, settings.SERPAPI_KEY)
@@ -139,7 +144,7 @@ class GoogleDorking:
                 break
             except Exception as exc:
                 report.error = f"Query failed: {query}"
-                logger.warning("Dork query failed [%s]: %s", query[:80], exc)
+                logger.warning("Dork query failed (%s).", type(exc).__name__)
 
         report.results = all_results
         report.queries_run = queries_run
@@ -147,8 +152,8 @@ class GoogleDorking:
         report.data_sources = [] if not queries_run else ["serpapi" if use_serpapi else "google_scrape"]
 
         logger.info(
-            "Google dorking complete for '%s' (%s): %d results across %d queries.",
-            identifier[:60], id_type, report.total_results, len(queries_run),
+            "Google dorking complete (%s): %d results across %d queries.",
+            id_type, report.total_results, len(queries_run),
         )
         return report
 

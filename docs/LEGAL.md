@@ -17,6 +17,7 @@ made public by the data subject or is mandated to be public by law.
 - **Data processed:** Carrier prefix, state of initial registration (from NCC public tables)
 - **Legal basis:** Section 31 — NCC prefix allocation is publicly published regulatory data
 - **Consent required:** No — prefix data is not personal data
+- **Subscriber names:** Not looked up. NCC's Registration of Telephone Subscribers Regulations 2021 keep SIM registration records confidential (reg. 9) and bar operators from releasing them without the subscriber's written consent (reg. 10).
 - **Limitation:** No real-time location tracking. No region is given for mobile numbers, because the number does not reveal one.
 
 ### 2. IP Intelligence
@@ -29,6 +30,7 @@ made public by the data subject or is mandated to be public by law.
 - **Data processed:** Publicly visible profile URLs only
 - **Legal basis:** Section 31 — public profiles are voluntarily disclosed by the subject
 - **Consent required:** No — only public-facing profile existence is checked
+- **Names:** Only the display name an account's owner has published on the profile.
 - **Constraint:** Private/locked profiles are never accessed. A username match does not confirm that different accounts belong to the same person.
 
 ### 4. URL Intelligence

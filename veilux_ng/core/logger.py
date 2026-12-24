@@ -1,6 +1,9 @@
 """
 VEILUX-NG Logger
 Structured logging — never stores sensitive/personal data.
+
+Do not log what was searched for, URLs, or exception text: URLs can carry API
+keys, and exception text often repeats the URL. Log type(exc).__name__ instead.
 """
 
 import logging
@@ -11,7 +14,7 @@ from datetime import datetime
 LOG_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "logs")
 os.makedirs(LOG_DIR, exist_ok=True)
 
-_LOG_FORMAT = "[%(asctime)s] [%(levelname)s] [%(name)s] %(message)s"
+_LOG_FORMAT = "[%(asctime)s] [%(levelname)s] [%(name)s.%(funcName)s] %(message)s"
 _DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
 
 

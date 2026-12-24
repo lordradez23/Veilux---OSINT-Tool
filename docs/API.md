@@ -64,14 +64,16 @@ class ModuleResult:
 |-------|------|-------------|
 | `normalized` | `str` | E.164 format (+2348031234567) |
 | `is_valid` | `bool` | Whether the number is valid |
-| `network_type` | `str` | Mobile or Landline |
-| `carrier_name` | `str \| None` | MTN, Glo, Airtel, 9mobile, etc. |
+| `network_type` | `str` | Mobile, Landline or Special service |
+| `carrier_name` | `str \| None` | Operator the number block was allocated to, or `Not allocated` |
+| `carrier_source` | `str` | NCC allocation table, or phonenumbers library for newer ranges |
+| `local_format`, `international_format` | `str` | Number as normally written |
+| `owner_note` | `str` | Why the subscriber's name is not looked up |
 | `country` | `str \| None` | Country name |
 | `region` | `str \| None` | Landline area; always `None` for mobile numbers |
 | `region_note` | `str` | How the region was found, or why there is none |
 | `prefix` | `str \| None` | 4-digit NCC prefix |
 | `timezones` | `list \| None` | IANA timezone(s) |
-| `scam_reports` | `int \| None` | Reports from shouldianswer.net |
 
 ---
 
@@ -95,6 +97,10 @@ class ModuleResult:
 | `is_proxy` | `bool` | Proxy detected |
 | `is_tor` | `bool` | Tor exit node |
 | `is_hosting` | `bool` | Datacenter/cloud infrastructure |
+| `is_mobile` | `bool` | Mobile network connection |
+| `open_ports` | `list[int] \| None` | Ports in Shodan InternetDB; `None` if not checked |
+| `host_names` | `list[str]` | Host names in Shodan InternetDB |
+| `known_vulns` | `list[str]` | CVEs matched by software version, not confirmed |
 | `risk_score` | `int` | 0–100 composite risk score |
 | `risk_flags` | `list[str]` | Risk indicators |
 | `maps_url` | `str \| None` | Google Maps link |
@@ -116,9 +122,10 @@ class ModuleResult:
 | `not_found` | `list[ProfileResult]` | Platforms where profile was absent |
 | `errors` | `list[ProfileResult]` | Platforms that gave no response |
 | `unverified` | `list[ProfileResult]` | Platforms that answered without revealing whether the profile exists |
+| `names` | `list[dict]` | Names shown on found profiles, each with its `platforms` |
 | `total_found` | `int` | Count of confirmed profiles |
 
-**Platforms checked (15):** GitHub, Twitter/X, Instagram, TikTok, Reddit, YouTube, LinkedIn, Pinterest, Snapchat, Nairaland, Twitch, Medium, Dev.to, Keybase, HackerNews
+**Platforms checked (21):** GitHub, Twitter/X, Instagram, TikTok, Reddit, YouTube, LinkedIn, Pinterest, Snapchat, Nairaland, Twitch, Medium, Dev.to, Keybase, HackerNews, GitLab, Docker Hub, Mastodon, Bluesky, Lichess, Telegram
 
 ---
 

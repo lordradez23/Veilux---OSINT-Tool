@@ -100,3 +100,52 @@ class TestDiscovery:
         mock_req.return_value = _mock_response(200, "<title>Twitch</title>")
         report = _discovery.discover("twitch")
         assert "Twitch" in [r.platform for r in report.unverified]
+
+
+def _json_response(status_code, data):
+    resp = _mock_response(status_code)
+    resp.json.return_value = data
+    return resp
+
+
+class TestPublishedNames:
+    def _discover(self, answers):
+        def fake(url, **kwargs):
+            return next((r for part, r in answers.items() if part in url), _mock_response(404))
+        with patch("veilux_ng.features.social_discovery.safe_request", side_effect=fake):
+            return _discovery.discover("testuser")
+
+    def test_same_name_is_grouped_across_platforms(self):
+        report = self._discover({
+            "api.github.com": _json_response(200, {"name": "Ada <b>Obi</b> &amp; Co"}),
+            "gitlab.com/api": _json_response(200, [{"name": "ada obi & co"}]),
+            "dev.to/api":     _json_response(200, {"name": "Someone Else"}),
+        })
+        assert [(len(n["platforms"]), n["name"]) for n in report.names] == [
+            (2, "Ada Obi & Co"), (1, "Someone Else")]
+
+    def test_name_equal_to_username_adds_nothing(self):
+        report = self._discover({"api.github.com": _json_response(200, {"name": "TestUser"})})
+        assert [p.platform for p in report.found] == ["GitHub"]
+        assert report.names == []
+
+    @pytest.mark.parametrize("url,answer", [
+        ("gitlab.com/api", []), ("keybase.io/_", {"them": [None]}),
+    ])
+    def test_empty_api_answer_means_not_found(self, url, answer):
+        assert self._discover({url: _json_response(200, answer)}).found == []
+
+    def test_rate_limited_api_falls_back_to_the_page(self):
+        report = self._discover({
+            "api.github.com": _mock_response(403),
+            "github.com/testuser": _mock_response(200, "<title>testuser (Test)</title>"),
+        })
+        assert [p.platform for p in report.found] == ["GitHub"]
+
+    def test_telegram_contact_page_does_not_prove_an_account(self):
+        page = "<title>Telegram: Contact @testuser</title>"
+        report = self._discover({"t.me": _mock_response(200, page)})
+        assert [p.platform for p in report.unverified] == ["Telegram"]
+        page += '<div class="tgme_page_title" dir="auto">\n<span dir="auto">Ada Obi</span></div>'
+        report = self._discover({"t.me": _mock_response(200, page)})
+        assert report.names == [{"name": "Ada Obi", "platforms": ["Telegram"]}]

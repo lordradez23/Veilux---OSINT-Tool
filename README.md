@@ -22,9 +22,9 @@
 
 | # | Module | Input | Description |
 |---|--------|-------|-------------|
-| 1 | Phone Intelligence | Nigerian phone number | Carrier and network type from NCC public prefix tables; area for landlines (phonenumbers library) |
+| 1 | Phone Intelligence | Nigerian phone number | Operator from NCC's Mobile Number Allocation Table; area for landlines (phonenumbers library) |
 | 2 | IP Intelligence | IPv4 or IPv6 address | Geolocation, ISP, ASN, proxy/VPN/Tor detection |
-| 3 | Social Discovery | Username | Public profile search across 15 platforms |
+| 3 | Social Discovery | Username | Public profile search across 21 platforms, with the names shown on them |
 | 4 | URL Intelligence | URL | Full live web scan — SSL, WHOIS, redirect chain, page content, threat feeds, link probing |
 | 5 | Google Dorking | Any identifier | Targeted Google dork queries via SerpAPI or HTML scrape fallback |
 

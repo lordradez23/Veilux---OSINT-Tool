@@ -34,6 +34,11 @@ from veilux_ng.utils.validators import validate_url
 
 logger = get_logger("url_intelligence")
 
+_SECURITY_HEADERS = (
+    "Strict-Transport-Security", "Content-Security-Policy", "X-Content-Type-Options",
+    "X-Frame-Options", "Referrer-Policy",
+)
+
 # ---------------------------------------------------------------------------
 # Risk weights
 # ---------------------------------------------------------------------------
@@ -119,6 +124,9 @@ class URLIntelligenceReport(ModuleResult):
 
     # WHOIS
     domain_age_days: Optional[int] = None
+    host_ips: list[str] = field(default_factory=list)
+    # Recommended headers the site does not send; None if the page was not fetched
+    missing_security_headers: Optional[list[str]] = None
     whois_registrar: Optional[str] = None
     whois_country: Optional[str] = None
 
@@ -173,8 +181,9 @@ class URLIntelligence:
             raise ValidationError(f"Invalid URL: {url}")
 
         domain = extract_domain(url)
+        host_ips: list[str] = []
         try:
-            resolve_public(domain)
+            host_ips = resolve_public(domain)
         except OSError:
             pass   # unresolvable (e.g. taken-down phishing site): still worth analysing
         flags: list[str] = []
@@ -223,7 +232,7 @@ class URLIntelligence:
             http_status, server_header, content_type, page_title,
             response_size_kb, redirect_chain, has_login_form,
             has_password_field, has_hidden_iframe, has_obfuscated_js,
-            extracted_links, http_flags,
+            extracted_links, http_flags, missing_headers,
         ) = http_result
 
         flags.extend(http_flags)
@@ -285,6 +294,8 @@ class URLIntelligence:
             ssl_issuer=ssl_issuer,
             ssl_expiry_days=ssl_expiry_days,
             domain_age_days=age_days,
+            host_ips=host_ips,
+            missing_security_headers=missing_headers,
             whois_registrar=registrar,
             whois_country=whois_country,
             http_status=http_status,
@@ -311,8 +322,8 @@ class URLIntelligence:
             data_sources=sources,
             warnings=warnings,
         )
-        logger.info("URL intelligence [%s] score=%d (%s) links=%d",
-                    domain, score, risk_level, len(extracted_links))
+        logger.info("URL intelligence complete: score=%d (%s) links=%d",
+                    score, risk_level, len(extracted_links))
         return report
 
     # ------------------------------------------------------------------
@@ -325,6 +336,10 @@ class URLIntelligence:
             f_whois  = pool.submit(self._check_domain_age, domain)
             f_ti     = pool.submit(self._check_all_threat_intel, url)
             f_http   = pool.submit(self._fetch_and_analyse, url, domain)
+            steps = {f_ssl: "Certificate", f_whois: "Domain registration",
+                     f_ti: "Threat feeds", f_http: "Page and links"}
+            for done in as_completed(steps):
+                logger.info("%s: checked", steps[done])
             return f_ssl.result(), f_whois.result(), f_ti.result(), f_http.result()
 
     # ------------------------------------------------------------------
@@ -406,7 +421,7 @@ class URLIntelligence:
                     country = country[0]
                 return age, w.registrar, country
         except Exception as exc:
-            logger.debug("WHOIS failed for %s: %s", domain, exc)
+            logger.debug("WHOIS failed: %s", type(exc).__name__)
         return None, None, None
 
     # ------------------------------------------------------------------
@@ -453,7 +468,7 @@ class URLIntelligence:
                 if data.get("query_status") == "no_results":
                     return False, None
         except Exception as exc:
-            logger.debug("URLhaus check failed: %s", exc)
+            logger.debug("URLhaus check failed: %s", type(exc).__name__)
         return None, None
 
     def _check_urlscan(self, url: str) -> Optional[str]:
@@ -473,7 +488,7 @@ class URLIntelligence:
                         malicious = scan.json()["verdicts"]["overall"]["malicious"]
                         return "malicious" if malicious else "clean"
         except Exception as exc:
-            logger.debug("URLScan check failed: %s", exc)
+            logger.debug("URLScan check failed: %s", type(exc).__name__)
         return None
 
     # ------------------------------------------------------------------
@@ -481,7 +496,7 @@ class URLIntelligence:
     # ------------------------------------------------------------------
 
     def _fetch_and_analyse(self, url: str, base_domain: str):
-        empty = (None, None, None, None, None, [], False, False, False, False, [], [])
+        empty = (None, None, None, None, None, [], False, False, False, False, [], [], None)
         try:
             resp = safe_request(url, timeout=12, allow_redirects=True)
         except Exception:
@@ -532,9 +547,8 @@ class URLIntelligence:
 
                 # Form analysis
                 for form in soup.find_all("form"):
-                    has_login = True
                     if form.find("input", {"type": "password"}):
-                        has_password = True
+                        has_login = has_password = True
                         if not resp.url.startswith("https://"):
                             http_flags.append("Login form with password field on non-HTTPS page")
 
@@ -577,8 +591,10 @@ class URLIntelligence:
                     if len(links_to_probe) >= 30:
                         break
 
+                logger.info("Page loaded, checking %d outgoing links", len(links_to_probe))
+
                 # Probe links concurrently (HEAD requests, fast)
-                with ScanPool(max_workers=10) as lpool:
+                with ScanPool(max_workers=15) as lpool:
                     futures = {
                         lpool.submit(self._probe_link, u, d, t): (u, d, t)
                         for u, d, t in links_to_probe
@@ -592,13 +608,14 @@ class URLIntelligence:
             except ImportError:
                 logger.debug("beautifulsoup4 not installed — page analysis skipped")
             except Exception as exc:
-                logger.debug("Page parse error: %s", exc)
+                logger.debug("Page parse error: %s", type(exc).__name__)
 
         return (
             resp.status_code, server, ctype, title, size_kb,
             redirect_chain, has_login, has_password,
             has_hidden_iframe, has_obfuscated_js,
             extracted_links, http_flags,
+            [h for h in _SECURITY_HEADERS if h not in resp.headers],
         )
 
     def _probe_link(self, url: str, domain: str, text: str) -> ExtractedLink:
@@ -636,11 +653,11 @@ class URLIntelligence:
             risk_points += 3
 
         # ── 2. Live HTTP probe ─────────────────────────────────────────
-        resp = safe_request(url, method="HEAD", timeout=6, allow_redirects=True)
+        resp = safe_request(url, method="HEAD", timeout=5, retries=0, allow_redirects=True)
         if resp is None:
             # HEAD blocked — try GET with small range
             resp = safe_request(
-                url, method="GET", timeout=8, allow_redirects=True,
+                url, method="GET", timeout=5, retries=0, allow_redirects=True,
                 headers={"Range": "bytes=0-4095"},
             )
 
@@ -664,13 +681,16 @@ class URLIntelligence:
 
             # SSL check on final domain
             try:
-                ctx = ssl.create_default_context()
-                with ctx.wrap_socket(
-                    public_connection(final_domain, 443, timeout=4),
-                    server_hostname=final_domain,
-                ) as s:
-                    has_ssl = True
-                    evidence.append("SSL certificate valid")
+                # An HTTPS response means the certificate was already checked
+                if not resp.url.startswith("https://"):
+                    ctx = ssl.create_default_context()
+                    with ctx.wrap_socket(
+                        public_connection(final_domain, 443, timeout=4),
+                        server_hostname=final_domain,
+                    ):
+                        pass
+                has_ssl = True
+                evidence.append("SSL certificate valid")
             except ssl.CertificateError:
                 has_ssl = False
                 evidence.append("SSL certificate mismatch")

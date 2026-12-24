@@ -6,7 +6,7 @@ import json
 
 import pytest
 import requests
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 from veilux_ng.features.url_intelligence import URLIntelligence
 
 _analyzer = URLIntelligence()
@@ -212,3 +212,14 @@ class TestThreatFeeds:
         assert r.urlhaus_hit is None and r.threat_intel_hit is None
         assert any("URLhaus" in w for w in r.warnings) and any("OpenPhish" in w for w in r.warnings)
         assert "urlhaus" not in r.data_sources
+
+
+@pytest.mark.parametrize("field,expected", [("text", False), ("password", True)])
+def test_only_a_password_form_is_a_login_form(field, expected):
+    resp = MagicMock(status_code=200, url="https://example.com/", history=[],
+                     content=f'<form><input type="{field}"></form>'.encode(),
+                     headers={"Content-Type": "text/html", "Referrer-Policy": "no-referrer"})
+    with patch("veilux_ng.features.url_intelligence.safe_request", return_value=resp):
+        result = URLIntelligence()._fetch_and_analyse("https://example.com/", "example.com")
+    assert result[6] is expected
+    assert "Referrer-Policy" not in result[-1] and "Content-Security-Policy" in result[-1]
