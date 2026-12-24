@@ -1,6 +1,6 @@
 """
 VEILUX-NG CLI Commands
-Interactive menu + argparse-based dispatch for four OSINT modules.
+Interactive menu + argparse-based dispatch for five OSINT modules.
 Run: python -m veilux_ng.main [--feature FEATURE] [target]
 """
 
@@ -23,12 +23,14 @@ _FEATURES = [
     "ip_intelligence",
     "social_discovery",
     "url_intelligence",
+    "google_dorking",
 ]
 
 _MENU = """
 {Y}[1]{R} Phone Intelligence     {Y}[2]{R} IP Intelligence
 {Y}[3]{R} Social Discovery       {Y}[4]{R} URL Intelligence
-{Y}[5]{R} Compliance Report      {Y}[0]{R} Exit
+{Y}[5]{R} Google Dorking         {Y}[6]{R} Compliance Report
+{Y}[0]{R} Exit
 """
 
 _FEATURE_MAP = {
@@ -36,6 +38,7 @@ _FEATURE_MAP = {
     "2": "ip_intelligence",
     "3": "social_discovery",
     "4": "url_intelligence",
+    "5": "google_dorking",
 }
 
 _PROMPTS = {
@@ -43,6 +46,7 @@ _PROMPTS = {
     "ip_intelligence":  "Enter IP address (IPv4 or IPv6): ",
     "social_discovery": "Enter username (alphanumeric/underscore only): ",
     "url_intelligence": "Enter URL to analyse (e.g. https://...): ",
+    "google_dorking":   "Enter any identifier (phone, IP, username, domain or URL): ",
 }
 
 C = colorama.Fore
@@ -120,7 +124,7 @@ def run_cli() -> None:
             print(f"{C.RED}Goodbye.{R}")
             break
 
-        if choice == "5":
+        if choice == "6":
             for c in engine.compliance_report():
                 status = "[OK]" if c.is_compliant else "[X]"
                 print(f"  {status} {c.feature:<22} {c.ndpa_section}")

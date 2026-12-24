@@ -13,7 +13,7 @@ import socket
 import re
 import threading
 import hashlib
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import as_completed
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Optional
@@ -21,14 +21,23 @@ from urllib.parse import urlparse, urljoin, quote
 
 import whois
 
+from config.settings import settings
 from veilux_ng.core.exceptions import ValidationError
 from veilux_ng.core.logger import get_logger
 from veilux_ng.core.result import ModuleResult
-from veilux_ng.utils.helpers import safe_request, extract_domain, levenshtein
+from veilux_ng.core.scan import ScanPool
+from veilux_ng.utils.helpers import (
+    safe_request, extract_domain, levenshtein, public_connection, resolve_public,
+)
 from veilux_ng.utils.constants import KNOWN_BRANDS
 from veilux_ng.utils.validators import validate_url
 
 logger = get_logger("url_intelligence")
+
+_SECURITY_HEADERS = (
+    "Strict-Transport-Security", "Content-Security-Policy", "X-Content-Type-Options",
+    "X-Frame-Options", "Referrer-Policy",
+)
 
 # ---------------------------------------------------------------------------
 # Risk weights
@@ -64,7 +73,11 @@ _SUSPICIOUS_TLDS = {
 
 _URLHAUS_API   = "https://urlhaus-api.abuse.ch/v1/url/"
 _URLSCAN_API   = "https://urlscan.io/api/v1/search/"
+_URLSCAN_RESULT = "https://urlscan.io/api/v1/result/{}/"
 _OPENPHISH_URL = "https://openphish.com/feed.txt"
+
+# Digits commonly swapped for look-alike letters (paypa1, g00gle)
+_LOOKALIKES = str.maketrans("01345", "oleas")
 
 
 # ---------------------------------------------------------------------------
@@ -111,6 +124,9 @@ class URLIntelligenceReport(ModuleResult):
 
     # WHOIS
     domain_age_days: Optional[int] = None
+    host_ips: list[str] = field(default_factory=list)
+    # Recommended headers the site does not send; None if the page was not fetched
+    missing_security_headers: Optional[list[str]] = None
     whois_registrar: Optional[str] = None
     whois_country: Optional[str] = None
 
@@ -135,9 +151,9 @@ class URLIntelligenceReport(ModuleResult):
     external_link_count: int = 0
     suspicious_link_count: int = 0
 
-    # Threat intelligence
-    threat_intel_hit: bool = False          # OpenPhish
-    urlhaus_hit: bool = False
+    # Threat intelligence — None means the feed could not be checked
+    threat_intel_hit: Optional[bool] = None          # OpenPhish
+    urlhaus_hit: Optional[bool] = None
     urlhaus_threat: Optional[str] = None
     urlscan_verdict: Optional[str] = None
     impersonated_brand: Optional[str] = None
@@ -165,6 +181,11 @@ class URLIntelligence:
             raise ValidationError(f"Invalid URL: {url}")
 
         domain = extract_domain(url)
+        host_ips: list[str] = []
+        try:
+            host_ips = resolve_public(domain)
+        except OSError:
+            pass   # unresolvable (e.g. taken-down phishing site): still worth analysing
         flags: list[str] = []
         score = 0
 
@@ -189,6 +210,14 @@ class URLIntelligence:
                 score += _WEIGHTS["domain_age_very_new"]
 
         openphish_hit, urlhaus_hit, urlhaus_threat, urlscan_verdict = ti_results
+        warnings: list[str] = []
+        if openphish_hit is None:
+            warnings.append("OpenPhish could not be checked.")
+        if urlhaus_hit is None:
+            warnings.append(
+                "URLhaus could not be checked." if settings.URLHAUS_AUTH_KEY
+                else "URLhaus was not checked: set URLHAUS_AUTH_KEY (free) to enable it."
+            )
         if openphish_hit:
             flags.append("URL found in OpenPhish phishing feed")
             score += _WEIGHTS["threat_intel_hit"]
@@ -203,7 +232,7 @@ class URLIntelligence:
             http_status, server_header, content_type, page_title,
             response_size_kb, redirect_chain, has_login_form,
             has_password_field, has_hidden_iframe, has_obfuscated_js,
-            extracted_links, http_flags,
+            extracted_links, http_flags, missing_headers,
         ) = http_result
 
         flags.extend(http_flags)
@@ -224,12 +253,12 @@ class URLIntelligence:
             score += _WEIGHTS["brand_impersonation"]
 
         # Page title brand mismatch
-        if page_title and brand:
+        if page_title and brand and brand in page_title.lower():
             flags.append(f"Page title references '{brand}' but domain does not match")
             score += _WEIGHTS["suspicious_page_title"]
 
         # Outbound link risk
-        suspicious_links = [l for l in extracted_links if l.risk_score >= 30]
+        suspicious_links = [l for l in extracted_links if l.disposition in ("SUSPICIOUS", "DANGEROUS")]
         link_penalty = min(len(suspicious_links) * _WEIGHTS["external_link_risk"], 20)
         if link_penalty:
             flags.append(f"{len(suspicious_links)} suspicious outbound link(s) detected")
@@ -245,8 +274,8 @@ class URLIntelligence:
         sources = ["structure"]
         if age_days is not None:    sources.append("whois")
         if ssl_valid is not None:   sources.append("ssl")
-        if openphish_hit:           sources.append("openphish")
-        if urlhaus_hit:             sources.append("urlhaus")
+        if openphish_hit is not None: sources.append("openphish")
+        if urlhaus_hit is not None: sources.append("urlhaus")
         if urlscan_verdict:         sources.append("urlscan")
         if http_status is not None: sources.append("http_fetch")
 
@@ -265,6 +294,8 @@ class URLIntelligence:
             ssl_issuer=ssl_issuer,
             ssl_expiry_days=ssl_expiry_days,
             domain_age_days=age_days,
+            host_ips=host_ips,
+            missing_security_headers=missing_headers,
             whois_registrar=registrar,
             whois_country=whois_country,
             http_status=http_status,
@@ -273,7 +304,7 @@ class URLIntelligence:
             page_title=page_title,
             response_size_kb=response_size_kb,
             redirect_chain=redirect_chain,
-            redirect_count=len(redirect_chain),
+            redirect_count=max(len(redirect_chain) - 1, 0),  # last entry is the final page
             cross_domain_redirect=cross_domain,
             has_login_form=has_login_form,
             has_password_field=has_password_field,
@@ -289,9 +320,10 @@ class URLIntelligence:
             impersonated_brand=brand,
             verdict=self._verdict(score, openphish_hit or urlhaus_hit),
             data_sources=sources,
+            warnings=warnings,
         )
-        logger.info("URL intelligence [%s] score=%d (%s) links=%d",
-                    domain, score, risk_level, len(extracted_links))
+        logger.info("URL intelligence complete: score=%d (%s) links=%d",
+                    score, risk_level, len(extracted_links))
         return report
 
     # ------------------------------------------------------------------
@@ -299,11 +331,15 @@ class URLIntelligence:
     # ------------------------------------------------------------------
 
     def _run_parallel(self, url: str, domain: str):
-        with ThreadPoolExecutor(max_workers=4) as pool:
+        with ScanPool(max_workers=4) as pool:
             f_ssl    = pool.submit(self._check_ssl, domain)
             f_whois  = pool.submit(self._check_domain_age, domain)
             f_ti     = pool.submit(self._check_all_threat_intel, url)
             f_http   = pool.submit(self._fetch_and_analyse, url, domain)
+            steps = {f_ssl: "Certificate", f_whois: "Domain registration",
+                     f_ti: "Threat feeds", f_http: "Page and links"}
+            for done in as_completed(steps):
+                logger.info("%s: checked", steps[done])
             return f_ssl.result(), f_whois.result(), f_ti.result(), f_http.result()
 
     # ------------------------------------------------------------------
@@ -314,7 +350,7 @@ class URLIntelligence:
         if re.match(r"^\d{1,3}(\.\d{1,3}){3}$", domain):
             flags.append("Raw IP address used instead of domain name")
             score += _WEIGHTS["ip_in_url"]
-        if "@" in url:
+        if "@" in urlparse(url).netloc:
             flags.append("'@' symbol in URL (classic phishing redirect)")
             score += _WEIGHTS["at_symbol"]
         if re.search(r"https?://[^/]+/.*//", url):
@@ -340,7 +376,7 @@ class URLIntelligence:
         try:
             ctx = ssl.create_default_context()
             with ctx.wrap_socket(
-                socket.create_connection((domain, 443), timeout=6),
+                public_connection(domain, 443, timeout=6),
                 server_hostname=domain,
             ) as s:
                 cert = s.getpeercert()
@@ -385,7 +421,7 @@ class URLIntelligence:
                     country = country[0]
                 return age, w.registrar, country
         except Exception as exc:
-            logger.debug("WHOIS failed for %s: %s", domain, exc)
+            logger.debug("WHOIS failed: %s", type(exc).__name__)
         return None, None, None
 
     # ------------------------------------------------------------------
@@ -393,7 +429,7 @@ class URLIntelligence:
     # ------------------------------------------------------------------
 
     def _check_all_threat_intel(self, url: str):
-        with ThreadPoolExecutor(max_workers=3) as pool:
+        with ScanPool(max_workers=3) as pool:
             f_op  = pool.submit(self._check_openphish, url)
             f_uh  = pool.submit(self._check_urlhaus, url)
             f_us  = pool.submit(self._check_urlscan, url)
@@ -402,34 +438,41 @@ class URLIntelligence:
             us_verdict = f_us.result()
         return op, uh_hit, uh_threat, us_verdict
 
-    def _check_openphish(self, url: str) -> bool:
+    def _check_openphish(self, url: str) -> Optional[bool]:
         with self.__class__._cache_lock:
             if not self.__class__._cache_loaded:
                 resp = safe_request(_OPENPHISH_URL, timeout=8)
-                if resp and resp.status_code == 200:
-                    self.__class__._openphish_cache = set(resp.text.strip().splitlines())
-                    logger.info("OpenPhish loaded: %d entries", len(self.__class__._openphish_cache))
+                if resp is None or resp.status_code != 200:
+                    return None   # not cached, so the next scan tries again
+                self.__class__._openphish_cache = set(resp.text.strip().splitlines())
+                logger.info("OpenPhish loaded: %d entries", len(self.__class__._openphish_cache))
                 self.__class__._cache_loaded = True
         return url.strip() in self.__class__._openphish_cache
 
-    def _check_urlhaus(self, url: str):
+    def _check_urlhaus(self, url: str) -> tuple[Optional[bool], Optional[str]]:
+        """Return (hit, threat); hit is None when the feed could not be checked."""
+        if not settings.URLHAUS_AUTH_KEY:
+            return None, None
         try:
             resp = safe_request(
                 _URLHAUS_API,
                 method="POST",
                 data={"url": url},
+                headers={"Auth-Key": settings.URLHAUS_AUTH_KEY},
                 timeout=8,
             )
             if resp and resp.status_code == 200:
                 data = resp.json()
-                if data.get("query_status") == "is_listed":
-                    threat = data.get("threat") or data.get("tags", ["malware"])[0]
-                    return True, threat
+                if data.get("query_status") == "ok":
+                    return True, data.get("threat") or (data.get("tags") or ["malware"])[0]
+                if data.get("query_status") == "no_results":
+                    return False, None
         except Exception as exc:
-            logger.debug("URLhaus check failed: %s", exc)
-        return False, None
+            logger.debug("URLhaus check failed: %s", type(exc).__name__)
+        return None, None
 
     def _check_urlscan(self, url: str) -> Optional[str]:
+        """Verdict of the latest public scan, or None if there is none to read."""
         try:
             resp = safe_request(
                 _URLSCAN_API,
@@ -439,13 +482,13 @@ class URLIntelligence:
             if resp and resp.status_code == 200:
                 results = resp.json().get("results", [])
                 if results:
-                    verdicts = results[0].get("verdicts", {})
-                    overall = verdicts.get("overall", {})
-                    if overall.get("malicious"):
-                        return overall.get("tags", ["malicious"])[0] if overall.get("tags") else "malicious"
-                    return "clean"
+                    # Search hits carry no verdict; it is only in the full result.
+                    scan = safe_request(_URLSCAN_RESULT.format(results[0]["_id"]), timeout=8)
+                    if scan is not None and scan.status_code == 200:
+                        malicious = scan.json()["verdicts"]["overall"]["malicious"]
+                        return "malicious" if malicious else "clean"
         except Exception as exc:
-            logger.debug("URLScan check failed: %s", exc)
+            logger.debug("URLScan check failed: %s", type(exc).__name__)
         return None
 
     # ------------------------------------------------------------------
@@ -453,7 +496,7 @@ class URLIntelligence:
     # ------------------------------------------------------------------
 
     def _fetch_and_analyse(self, url: str, base_domain: str):
-        empty = (None, None, None, None, None, [], False, False, False, False, [], [])
+        empty = (None, None, None, None, None, [], False, False, False, False, [], [], None)
         try:
             resp = safe_request(url, timeout=12, allow_redirects=True)
         except Exception:
@@ -481,7 +524,7 @@ class URLIntelligence:
         http_flags: list[str] = []
         if len(resp.history) >= 3:
             http_flags.append(f"Long redirect chain: {len(resp.history) + 1} hops")
-        if any(extract_domain(r.url) != base_domain for r in resp.history):
+        if any(hop.domain != base_domain for hop in redirect_chain):
             http_flags.append(f"Cross-domain redirect detected (original: {base_domain})")
 
         server  = resp.headers.get("Server", None)
@@ -504,9 +547,8 @@ class URLIntelligence:
 
                 # Form analysis
                 for form in soup.find_all("form"):
-                    has_login = True
                     if form.find("input", {"type": "password"}):
-                        has_password = True
+                        has_login = has_password = True
                         if not resp.url.startswith("https://"):
                             http_flags.append("Login form with password field on non-HTTPS page")
 
@@ -549,8 +591,10 @@ class URLIntelligence:
                     if len(links_to_probe) >= 30:
                         break
 
+                logger.info("Page loaded, checking %d outgoing links", len(links_to_probe))
+
                 # Probe links concurrently (HEAD requests, fast)
-                with ThreadPoolExecutor(max_workers=10) as lpool:
+                with ScanPool(max_workers=15) as lpool:
                     futures = {
                         lpool.submit(self._probe_link, u, d, t): (u, d, t)
                         for u, d, t in links_to_probe
@@ -564,13 +608,14 @@ class URLIntelligence:
             except ImportError:
                 logger.debug("beautifulsoup4 not installed — page analysis skipped")
             except Exception as exc:
-                logger.debug("Page parse error: %s", exc)
+                logger.debug("Page parse error: %s", type(exc).__name__)
 
         return (
             resp.status_code, server, ctype, title, size_kb,
             redirect_chain, has_login, has_password,
             has_hidden_iframe, has_obfuscated_js,
             extracted_links, http_flags,
+            [h for h in _SECURITY_HEADERS if h not in resp.headers],
         )
 
     def _probe_link(self, url: str, domain: str, text: str) -> ExtractedLink:
@@ -599,22 +644,20 @@ class URLIntelligence:
         if re.match(r"^\d{1,3}(\.\d{1,3}){3}$", domain):
             evidence.append("raw IP address as domain")
             risk_points += 2
-        if "@" in url:
+        if "@" in urlparse(url).netloc:
             evidence.append("@ symbol in URL")
             risk_points += 2
-        bare = domain.split(".")[0].lower()
-        for brand in KNOWN_BRANDS:
-            if brand != bare and levenshtein(bare, brand) <= 2 and len(bare) > 3:
-                evidence.append(f"domain resembles '{brand}' (typosquatting)")
-                risk_points += 3
-                break
+        brand = self._check_brand_impersonation(domain)
+        if brand:
+            evidence.append(f"domain resembles '{brand}' (typosquatting)")
+            risk_points += 3
 
         # ── 2. Live HTTP probe ─────────────────────────────────────────
-        resp = safe_request(url, method="HEAD", timeout=6, allow_redirects=True)
+        resp = safe_request(url, method="HEAD", timeout=5, retries=0, allow_redirects=True)
         if resp is None:
             # HEAD blocked — try GET with small range
             resp = safe_request(
-                url, method="GET", timeout=8, allow_redirects=True,
+                url, method="GET", timeout=5, retries=0, allow_redirects=True,
                 headers={"Range": "bytes=0-4095"},
             )
 
@@ -638,13 +681,16 @@ class URLIntelligence:
 
             # SSL check on final domain
             try:
-                ctx = ssl.create_default_context()
-                with ctx.wrap_socket(
-                    socket.create_connection((final_domain, 443), timeout=4),
-                    server_hostname=final_domain,
-                ) as s:
-                    has_ssl = True
-                    evidence.append("SSL certificate valid")
+                # An HTTPS response means the certificate was already checked
+                if not resp.url.startswith("https://"):
+                    ctx = ssl.create_default_context()
+                    with ctx.wrap_socket(
+                        public_connection(final_domain, 443, timeout=4),
+                        server_hostname=final_domain,
+                    ):
+                        pass
+                has_ssl = True
+                evidence.append("SSL certificate valid")
             except ssl.CertificateError:
                 has_ssl = False
                 evidence.append("SSL certificate mismatch")
@@ -669,7 +715,7 @@ class URLIntelligence:
                         if title_tag:
                             title_text = title_tag.get_text(strip=True).lower()
                             for brand in KNOWN_BRANDS:
-                                if brand in title_text and brand not in domain.lower():
+                                if len(brand) >= 5 and brand in title_text and brand not in domain.lower():
                                     evidence.append(f"page title references '{brand}' but domain doesn't match")
                                     risk_points += 3
                                     break
@@ -759,10 +805,16 @@ class URLIntelligence:
 
     def _check_brand_impersonation(self, domain: str) -> Optional[str]:
         bare = domain.split(".")[0].lower()
+        if bare in KNOWN_BRANDS:
+            return None
+        plain = bare.translate(_LOOKALIKES)
         for brand in KNOWN_BRANDS:
-            if brand == bare:
-                continue
-            if levenshtein(bare, brand) <= 2 and len(bare) > 3:
+            if plain == brand:
+                return brand
+            # Short brands ("glo", "ups") are one or two edits from ordinary words.
+            if len(brand) >= 5 and (
+                levenshtein(plain, brand) <= 1 or sorted(plain) == sorted(brand)
+            ):
                 return brand
         return None
 

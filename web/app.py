@@ -15,15 +15,16 @@ from datetime import datetime
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from flask import Flask, render_template, request, jsonify, Response, stream_with_context
+from veilux_ng import __version__
 from veilux_ng.core.engine import VeiluxEngine
+from veilux_ng.core.scan import ScanAborted, current_scan
 
 app = Flask(__name__)
 engine = VeiluxEngine()
 
-# Per-request queues: scan_id -> Queue
-_queues: dict[str, queue.Queue] = {}
-_aborted: set[str] = set()
-_queues_lock = threading.Lock()
+# Running scans: scan_id -> (output queue, abort flag)
+_scans: dict[str, tuple[queue.Queue, threading.Event]] = {}
+_scans_lock = threading.Lock()
 
 
 # ---------------------------------------------------------------------------
@@ -31,9 +32,11 @@ _queues_lock = threading.Lock()
 # ---------------------------------------------------------------------------
 
 class _QueueHandler(logging.Handler):
-    def __init__(self, q: queue.Queue):
+    def __init__(self, q: queue.Queue, abort: threading.Event):
         super().__init__()
         self.q = q
+        # Every running scan has a handler on the same logger: keep only our own records.
+        self.addFilter(lambda _record: current_scan.get() is abort)
 
     def emit(self, record):
         try:
@@ -48,7 +51,7 @@ class _QueueHandler(logging.Handler):
 
 @app.route("/")
 def index():
-    return render_template("index.html")
+    return render_template("index.html", version=__version__)
 
 
 @app.route("/api/investigate", methods=["POST"])
@@ -66,26 +69,25 @@ def investigate():
     # Create the queue NOW — before the thread starts — so the SSE
     # generator always finds it, eliminating the race condition.
     q: queue.Queue = queue.Queue(maxsize=256)
-    with _queues_lock:
-        _queues[scan_id] = q
+    abort = threading.Event()
+    with _scans_lock:
+        _scans[scan_id] = (q, abort)
 
     def _run():
+        current_scan.set(abort)
         root_logger = logging.getLogger("veilux")
-        handler = _QueueHandler(q)
+        handler = _QueueHandler(q, abort)
         handler.setFormatter(logging.Formatter("[%(name)s] %(message)s"))
         root_logger.addHandler(handler)
         try:
-            with _queues_lock:
-                if scan_id in _aborted:
-                    return
             report = engine.investigate(
                 identifier,
                 feature=None if feature == "auto" else feature,
             )
-            with _queues_lock:
-                if scan_id in _aborted:
-                    return
-            q.put({"type": "done", "result": _serialise_report(report)})
+            if not abort.is_set():
+                q.put({"type": "done", "result": _serialise_report(report)})
+        except ScanAborted:
+            pass
         except Exception as exc:
             q.put({"type": "error", "msg": str(exc)})
         finally:
@@ -99,10 +101,10 @@ def investigate():
 
 @app.route("/api/investigate/<scan_id>", methods=["DELETE"])
 def abort_scan(scan_id):
-    with _queues_lock:
-        _aborted.add(scan_id)
-        q = _queues.pop(scan_id, None)
+    with _scans_lock:
+        q, abort = _scans.pop(scan_id, (None, None))
     if q:
+        abort.set()
         try:
             q.put_nowait({"type": "error", "msg": "Scan aborted."})
         except queue.Full:
@@ -119,8 +121,8 @@ def log_stream(scan_id):
         # edge-case where SSE connects before the POST completes).
         q = None
         for _ in range(50):
-            with _queues_lock:
-                q = _queues.get(scan_id)
+            with _scans_lock:
+                q, _ = _scans.get(scan_id, (None, None))
             if q is not None:
                 break
             import time; time.sleep(0.1)
@@ -142,9 +144,8 @@ def log_stream(scan_id):
                 if item.get("type") in ("done", "error"):
                     break
         finally:
-            with _queues_lock:
-                _queues.pop(scan_id, None)
-                _aborted.discard(scan_id)
+            with _scans_lock:
+                _scans.pop(scan_id, None)
 
     return Response(
         stream_with_context(generate()),

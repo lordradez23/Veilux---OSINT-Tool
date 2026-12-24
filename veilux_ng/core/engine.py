@@ -1,6 +1,6 @@
 """
 VEILUX-NG Core Engine
-Single orchestration point for all four OSINT modules.
+Single orchestration point for all five OSINT modules.
 Every invocation is compliance-checked before execution.
 """
 
@@ -13,6 +13,7 @@ from veilux_ng.core.compliance import ComplianceEngine
 from veilux_ng.core.logger import get_logger
 from veilux_ng.core.exceptions import ValidationError
 from veilux_ng.core.result import ModuleResult
+from veilux_ng.core.scan import check_aborted
 from veilux_ng.features.url_intelligence import URLIntelligence
 from veilux_ng.features.social_discovery import SocialDiscovery
 from veilux_ng.features.phone_analysis import PhoneAnalysis
@@ -68,8 +69,8 @@ class InvestigationReport:
 class VeiluxEngine:
     """
     Central orchestrator for VEILUX-NG.
-    Supports four modules: phone_analysis, ip_intelligence,
-    social_discovery, url_intelligence.
+    Supports five modules: phone_analysis, ip_intelligence,
+    social_discovery, url_intelligence, google_dorking.
     Auto-detects identifier type and routes to the appropriate module.
     All modules are NDPA 2023 compliant — public data only.
     """
@@ -102,18 +103,18 @@ class VeiluxEngine:
                     f"Supported: {sorted(_SUPPORTED_FEATURES)}"
                 )
             report = InvestigationReport(identifier=identifier, detected_type=feature)
-            logger.info("Investigation started: identifier='%s' feature='%s'", identifier[:60], feature)
+            logger.info("Investigation started: feature='%s'", feature)
             self._run_single(identifier, feature, report)
         else:
             detected_type = self._detect_type(identifier)
             report = InvestigationReport(identifier=identifier, detected_type=detected_type)
-            logger.info("Investigation started: identifier='%s' type='%s'", identifier[:60], detected_type)
+            logger.info("Investigation started: type='%s'", detected_type)
             self._run_all(identifier, report)
 
         return report
 
     def compliance_report(self) -> list:
-        """Return the full NDPA 2023 compliance status for all four modules."""
+        """Return the full NDPA 2023 compliance status for all five modules."""
         return self.compliance.full_report()
 
     # ------------------------------------------------------------------
@@ -121,8 +122,8 @@ class VeiluxEngine:
     # ------------------------------------------------------------------
 
     def _run_single(self, identifier: str, feature: str, report: InvestigationReport) -> None:
-        self.compliance.assert_compliant(feature)
-        compliance_result = self.compliance.check(feature)
+        check_aborted()
+        compliance_result = self.compliance.assert_compliant(feature)
         report.compliance[feature] = {
             "legal_basis":  compliance_result.legal_basis,
             "ndpa_section": compliance_result.ndpa_section,
@@ -131,10 +132,10 @@ class VeiluxEngine:
             result = self._dispatch(identifier, feature, report.detected_type)
             report.results[feature] = result
         except ValidationError as exc:
-            logger.warning("Module '%s' validation failed for '%s': %s", feature, identifier[:60], exc)
+            logger.warning("Module '%s' rejected the input.", feature)
             report.errors[feature] = str(exc)
         except Exception as exc:
-            logger.error("Module '%s' failed for '%s': %s", feature, identifier[:60], exc)
+            logger.error("Module '%s' failed (%s).", feature, type(exc).__name__)
             report.errors[feature] = str(exc)
 
     def _run_all(self, identifier: str, report: InvestigationReport) -> None:
@@ -155,7 +156,9 @@ class VeiluxEngine:
             "phone_analysis":   lambda i: self.phone_analysis.analyze(i),
             "ip_intelligence":  lambda i: self.ip_intelligence.analyze(i),
             "social_discovery": lambda i: self.social_discovery.discover(i),
-            "url_intelligence": lambda i: self.url_intelligence.analyze(i),
+            "url_intelligence": lambda i: self.url_intelligence.analyze(
+                f"https://{i}" if validate_domain(i) else i
+            ),
             "google_dorking":   lambda i: self.google_dorking.analyze(i, detected_type or None),
         }
         handler = dispatch_table.get(feature)
@@ -180,7 +183,7 @@ class VeiluxEngine:
         cleaned = re.sub(r"[\s\-()+]", "", identifier)
 
         # 1. Nigerian phone
-        if re.match(r"^(\+?234|0)[789]\d{9}$", cleaned):
+        if re.match(r"^(\+?234|0)[2789]\d{9}$", cleaned):
             return "phone"
 
         # 2. IP address — must come before domain to avoid misclassifying IPs

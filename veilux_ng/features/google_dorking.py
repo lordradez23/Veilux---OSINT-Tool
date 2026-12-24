@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 from urllib.parse import quote_plus, urlparse
 
-from veilux_ng.core.exceptions import ValidationError
+from veilux_ng.core.exceptions import NetworkError, ValidationError
 from veilux_ng.core.logger import get_logger
 from veilux_ng.core.result import ModuleResult
 from veilux_ng.utils.helpers import safe_request
@@ -37,7 +37,7 @@ _DORK_TEMPLATES: dict[str, list[str]] = {
         '"{q}"',
         '"{q}" site:shodan.io OR site:censys.io',
         '"{q}" abuse OR malware OR spam',
-        'ip:"{q}" inurl:report',
+        '"{q}" inurl:report',
     ],
     "username": [
         '"{q}" site:github.com OR site:twitter.com OR site:linkedin.com',
@@ -49,13 +49,13 @@ _DORK_TEMPLATES: dict[str, list[str]] = {
         'site:{q}',
         'inurl:{q} login OR admin OR dashboard',
         '"{q}" email OR contact OR "about us"',
-        'related:{q}',
+        'site:{q} filetype:pdf OR filetype:xlsx OR filetype:docx',
     ],
     "url": [
         'site:{q}',
         'inurl:{q}',
         '"{q}" review OR scam OR phishing',
-        'cache:{q}',
+        '"{q}" -site:{q}',
     ],
 }
 
@@ -73,6 +73,8 @@ class DorkResult:
 class GoogleDorkReport(ModuleResult):
     identifier: str = ""
     identifier_type: str = ""
+    # Every query as a link to open by hand: [{"query": ..., "url": ...}]
+    search_links: list[dict] = field(default_factory=list)
     results: list[DorkResult] = field(default_factory=list)
     queries_run: list[str] = field(default_factory=list)
     total_results: int = 0
@@ -91,8 +93,9 @@ class GoogleDorking:
         if not identifier.strip():
             raise ValidationError("Identifier cannot be empty.")
 
-        id_type = identifier_type or self._detect_type(identifier)
-        templates = _DORK_TEMPLATES.get(id_type, _DORK_TEMPLATES["username"])
+        # The engine passes the feature name when dorking is chosen explicitly
+        id_type = identifier_type if identifier_type in _DORK_TEMPLATES else self._detect_type(identifier)
+        templates = _DORK_TEMPLATES[id_type]
 
         report = GoogleDorkReport(
             module="google_dorking",
@@ -109,16 +112,18 @@ class GoogleDorking:
         queries_run: list[str] = []
         position = 1
 
-        for template in templates:
-            # For domain/url types strip the scheme for cleaner dorks
-            target = identifier
-            if id_type in ("domain", "url"):
-                parsed = urlparse(identifier if "://" in identifier else f"http://{identifier}")
-                target = parsed.netloc or identifier
+        # For domain/url types strip the scheme for cleaner dorks
+        target = identifier
+        if id_type in ("domain", "url"):
+            parsed = urlparse(identifier if "://" in identifier else f"http://{identifier}")
+            target = parsed.netloc or identifier
+        queries = [template.replace("{q}", target) for template in templates]
+        report.search_links = [
+            {"query": q, "url": f"{_GOOGLE_URL}?q={quote_plus(q)}"} for q in queries
+        ]
 
-            query = template.replace("{q}", target)
-            queries_run.append(query)
-
+        for number, query in enumerate(queries, 1):
+            logger.info("Search %d of %d", number, len(queries))
             try:
                 if use_serpapi:
                     results = self._serpapi_search(query, settings.SERPAPI_KEY)
@@ -130,18 +135,25 @@ class GoogleDorking:
                     r.position = position
                     position += 1
                 all_results.extend(results)
+                queries_run.append(query)
 
+            except NetworkError as exc:
+                # Blocked or out of quota: the remaining queries would fail too.
+                logger.warning("Google dorking stopped: %s", exc)
+                report.error = str(exc)
+                break
             except Exception as exc:
-                logger.warning("Dork query failed [%s]: %s", query[:80], exc)
+                report.error = f"Query failed: {query}"
+                logger.warning("Dork query failed (%s).", type(exc).__name__)
 
         report.results = all_results
         report.queries_run = queries_run
         report.total_results = len(all_results)
-        report.data_sources = ["serpapi" if use_serpapi else "google_scrape"]
+        report.data_sources = [] if not queries_run else ["serpapi" if use_serpapi else "google_scrape"]
 
         logger.info(
-            "Google dorking complete for '%s' (%s): %d results across %d queries.",
-            identifier[:60], id_type, report.total_results, len(queries_run),
+            "Google dorking complete (%s): %d results across %d queries.",
+            id_type, report.total_results, len(queries_run),
         )
         return report
 
@@ -156,8 +168,12 @@ class GoogleDorking:
             params={"q": query, "api_key": api_key, "num": 5, "hl": "en", "gl": "ng"},
             timeout=12,
         )
-        if not resp or resp.status_code != 200:
-            return []
+        if resp is None:
+            raise NetworkError("SerpAPI could not be reached.")
+        if resp.status_code != 200:
+            raise NetworkError(
+                f"SerpAPI refused the search (HTTP {resp.status_code}). Check SERPAPI_KEY and its quota."
+            )
         data = resp.json()
         results = []
         for item in data.get("organic_results", [])[:5]:
@@ -179,8 +195,7 @@ class GoogleDorking:
         try:
             from bs4 import BeautifulSoup
         except ImportError:
-            logger.warning("beautifulsoup4 not installed — scrape fallback unavailable.")
-            return []
+            raise NetworkError("beautifulsoup4 not installed — scrape fallback unavailable.")
 
         url = f"{_GOOGLE_URL}?q={quote_plus(query)}&num=5&hl=en&gl=ng"
         resp = safe_request(
@@ -197,8 +212,13 @@ class GoogleDorking:
             },
             timeout=12,
         )
-        if not resp or resp.status_code != 200:
-            return []
+        if resp is None:
+            raise NetworkError("Google could not be reached.")
+        if resp.status_code != 200:
+            raise NetworkError(
+                f"Google blocked the search (HTTP {resp.status_code}). "
+                "Set SERPAPI_KEY for reliable results."
+            )
 
         soup = BeautifulSoup(resp.text, "html.parser")
         results = []
@@ -226,6 +246,11 @@ class GoogleDorking:
                     position=0,
                 ))
 
+        if not results and "did not match any documents" not in resp.text:
+            raise NetworkError(
+                "Google returned a page without readable results. "
+                "Set SERPAPI_KEY for reliable results."
+            )
         return results
 
     # ------------------------------------------------------------------
@@ -235,7 +260,7 @@ class GoogleDorking:
     @staticmethod
     def _detect_type(identifier: str) -> str:
         cleaned = re.sub(r"[\s\-()+]", "", identifier)
-        if re.match(r"^(\+?234|0)[789]\d{9}$", cleaned):
+        if re.match(r"^(\+?234|0)[2789]\d{9}$", cleaned):
             return "phone"
         try:
             import ipaddress

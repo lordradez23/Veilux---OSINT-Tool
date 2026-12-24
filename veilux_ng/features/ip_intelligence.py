@@ -10,6 +10,8 @@ Providers (priority order):
   4. Spur         — anonymised infrastructure / VPN / residential proxy (token optional)
   5. ip-api.com   — free fallback (HTTP only)
   6. ipwho.is     — free HTTPS fallback
+Always, alongside the above:
+  Shodan InternetDB — open ports, host names and known CVEs (free, no key)
 """
 
 import ipaddress
@@ -19,6 +21,7 @@ from typing import Optional
 from config.settings import settings
 from veilux_ng.core.logger import get_logger
 from veilux_ng.core.result import ModuleResult
+from veilux_ng.core.scan import ScanPool
 from veilux_ng.utils.helpers import safe_request
 from veilux_ng.utils.validators import validate_ip
 
@@ -28,8 +31,9 @@ _IPINFO_URL     = "https://ipinfo.io/{}/json"
 _IPREGISTRY_URL = "https://api.ipregistry.co/{}?key={}"
 _MAXMIND_URL    = "https://geoip.maxmind.com/geoip/v2.1/insights/{}"
 _SPUR_URL       = "https://api.spur.us/v2/context/{}"
-_IPAPI_URL      = "http://ip-api.com/json/{}?fields=status,message,country,countryCode,regionName,city,zip,lat,lon,timezone,isp,org,as,proxy,hosting,query"
+_IPAPI_URL      = "http://ip-api.com/json/{}?fields=status,message,country,countryCode,regionName,city,zip,lat,lon,timezone,isp,org,as,reverse,mobile,proxy,hosting,query"
 _IPWHOIS_URL    = "https://ipwho.is/{}"
+_INTERNETDB_URL = "https://internetdb.shodan.io/{}"
 
 
 @dataclass
@@ -57,6 +61,11 @@ class IPReport(ModuleResult):
     company_name: Optional[str] = None     # IPinfo company
     company_domain: Optional[str] = None
     company_type: Optional[str] = None     # isp / hosting / business
+    is_mobile: bool = False                # mobile network connection
+    # Exposure (Shodan InternetDB); None means it could not be checked
+    open_ports: Optional[list[int]] = None
+    host_names: list[str] = field(default_factory=list)
+    known_vulns: list[str] = field(default_factory=list)
     # Privacy / Threat
     is_proxy: bool = False
     is_hosting: bool = False
@@ -108,13 +117,33 @@ class IPIntelligence:
             is_valid=True,
             is_private=is_private,
         )
-        logger.info("Starting IP intelligence for: %s", ip)
+        logger.info("Starting IP intelligence.")
 
         if is_private:
             report.notes = "Private/reserved address — external lookups skipped."
-            logger.info("IP %s is private — skipping external providers.", ip)
+            logger.info("Private address — skipping external providers.")
             return report
 
+        with ScanPool(max_workers=2) as pool:
+            exposure = pool.submit(self._query_internetdb, ip, report)
+            self._locate(ip, report)
+            exposure.result()
+
+        self._calculate_risk(report)
+
+        if report.latitude is not None and report.longitude is not None:
+            report.maps_url = (
+                f"https://www.google.com/maps?q={report.latitude},{report.longitude}"
+            )
+
+        logger.info(
+            "IP intelligence complete | risk=%d | sources=%s",
+            report.risk_score,
+            ",".join(report.data_sources),
+        )
+        return report
+
+    def _locate(self, ip: str, report: IPReport) -> None:
         # --- Premium providers (run when keys present) ---
         if settings.IPINFO_TOKEN:
             self._query_ipinfo(ip, report)
@@ -130,20 +159,6 @@ class IPIntelligence:
             self._query_ipapi(ip, report)
         if not report.country:
             self._query_ipwhois(ip, report)
-
-        self._calculate_risk(report)
-
-        if report.latitude and report.longitude:
-            report.maps_url = (
-                f"https://www.google.com/maps?q={report.latitude},{report.longitude}"
-            )
-
-        logger.info(
-            "IP intelligence complete for %s → %s, %s | risk=%d | sources=%s",
-            ip, report.city, report.country, report.risk_score,
-            ",".join(report.data_sources),
-        )
-        return report
 
     # ------------------------------------------------------------------
     # Premium providers
@@ -179,7 +194,7 @@ class IPIntelligence:
             report.is_hosting = report.is_hosting or bool(privacy.get("hosting"))
             report.data_sources.append("ipinfo")
         except Exception as exc:
-            logger.debug("IPinfo parse error for %s: %s", ip, exc)
+            logger.debug("IPinfo parse error: %s", type(exc).__name__)
 
     def _query_ipregistry(self, ip: str, report: IPReport) -> None:
         """Ipregistry: 70+ attributes, threat levels, carrier data."""
@@ -223,7 +238,7 @@ class IPIntelligence:
                     report.threat_types.append(label)
             report.data_sources.append("ipregistry")
         except Exception as exc:
-            logger.debug("Ipregistry parse error for %s: %s", ip, exc)
+            logger.debug("Ipregistry parse error: %s", type(exc).__name__)
 
     def _query_maxmind(self, ip: str, report: IPReport) -> None:
         """MaxMind GeoIP2 Insights web service."""
@@ -260,7 +275,7 @@ class IPIntelligence:
             report.is_tor     = report.is_tor     or bool(traits.get("is_tor_exit_node"))
             report.data_sources.append("maxmind")
         except Exception as exc:
-            logger.debug("MaxMind parse error for %s: %s", ip, exc)
+            logger.debug("MaxMind parse error: %s", type(exc).__name__)
 
     def _query_spur(self, ip: str, report: IPReport) -> None:
         """Spur: anonymised infrastructure, VPN, datacenter, residential proxy context."""
@@ -283,7 +298,7 @@ class IPIntelligence:
                 )
             report.data_sources.append("spur")
         except Exception as exc:
-            logger.debug("Spur parse error for %s: %s", ip, exc)
+            logger.debug("Spur parse error: %s", type(exc).__name__)
 
     # ------------------------------------------------------------------
     # Free fallbacks
@@ -302,6 +317,10 @@ class IPIntelligence:
             report.region       = report.region       or data.get("regionName")
             report.city         = report.city         or data.get("city")
             report.isp          = report.isp          or data.get("isp")
+            report.org          = report.org          or data.get("org")
+            report.hostname     = report.hostname     or data.get("reverse")
+            report.postal       = report.postal       or data.get("zip")
+            report.is_mobile    = bool(data.get("mobile"))
             report.asn          = report.asn          or data.get("as")
             report.is_proxy     = report.is_proxy     or bool(data.get("proxy"))
             report.is_hosting   = report.is_hosting   or bool(data.get("hosting"))
@@ -311,7 +330,7 @@ class IPIntelligence:
             report.timezone = report.timezone or data.get("timezone")
             report.data_sources.append("ip-api")
         except Exception as exc:
-            logger.debug("ip-api parse error for %s: %s", ip, exc)
+            logger.debug("ip-api parse error: %s", type(exc).__name__)
 
     def _query_ipwhois(self, ip: str, report: IPReport) -> None:
         resp = safe_request(_IPWHOIS_URL.format(ip), timeout=8)
@@ -335,7 +354,20 @@ class IPIntelligence:
                 report.longitude = data.get("longitude")
             report.data_sources.append("ipwho.is")
         except Exception as exc:
-            logger.debug("ipwho.is parse error for %s: %s", ip, exc)
+            logger.debug("ipwho.is parse error: %s", type(exc).__name__)
+
+    def _query_internetdb(self, ip: str, report: IPReport) -> None:
+        """What Shodan's last public scan saw. Sends nothing to the target itself."""
+        resp = safe_request(_INTERNETDB_URL.format(ip), timeout=6, retries=0)
+        if resp is None or resp.status_code not in (200, 404):
+            return
+        try:
+            data = resp.json() if resp.status_code == 200 else {}   # 404: nothing on record
+            ports, names, vulns = (sorted(data.get(k, [])) for k in ("ports", "hostnames", "vulns"))
+        except (ValueError, AttributeError, TypeError):
+            return
+        report.open_ports, report.host_names, report.known_vulns = ports, names, vulns
+        report.data_sources.append("shodan-internetdb")
 
     @staticmethod
     def _calculate_risk(report: IPReport) -> None:
@@ -364,6 +396,9 @@ class IPIntelligence:
             score += {"HIGH": 30, "MEDIUM": 15}[report.threat_level]
             flags.append(f"Ipregistry threat level: {report.threat_level}")
         flags.extend(report.threat_types)
+        if report.known_vulns:
+            score += 15
+            flags.append(f"{len(report.known_vulns)} known CVE(s) matched by software version (not confirmed)")
         if not report.country:
             score += 10
             flags.append("Geolocation could not be determined")

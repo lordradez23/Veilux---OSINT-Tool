@@ -17,7 +17,8 @@ made public by the data subject or is mandated to be public by law.
 - **Data processed:** Carrier prefix, state of initial registration (from NCC public tables)
 - **Legal basis:** Section 31 — NCC prefix allocation is publicly published regulatory data
 - **Consent required:** No — prefix data is not personal data
-- **Limitation:** No real-time location tracking. Region reflects initial registration state; number portability means the subscriber may have moved.
+- **Subscriber names:** Not looked up. NCC's Registration of Telephone Subscribers Regulations 2021 keep SIM registration records confidential (reg. 9) and bar operators from releasing them without the subscriber's written consent (reg. 10).
+- **Limitation:** No real-time location tracking. No region is given for mobile numbers, because the number does not reveal one.
 
 ### 2. IP Intelligence
 - **Data processed:** City-level geolocation, ISP, ASN, proxy/VPN indicators
@@ -29,6 +30,7 @@ made public by the data subject or is mandated to be public by law.
 - **Data processed:** Publicly visible profile URLs only
 - **Legal basis:** Section 31 — public profiles are voluntarily disclosed by the subject
 - **Consent required:** No — only public-facing profile existence is checked
+- **Names:** Only the display name an account's owner has published on the profile.
 - **Constraint:** Private/locked profiles are never accessed. A username match does not confirm that different accounts belong to the same person.
 
 ### 4. URL Intelligence
@@ -46,7 +48,7 @@ made public by the data subject or is mandated to be public by law.
 | Section 25 | Purpose Limitation | Data used only for stated OSINT purpose |
 | Section 26 | Storage Limitation | Logs do not retain personal data |
 | Section 27 | Integrity & Confidentiality | Secure logging; no sensitive data in logs |
-| Section 31 | Public Data Exemption | Primary basis for all four modules |
+| Section 31 | Public Data Exemption | Primary basis for all five modules |
 
 ---
 

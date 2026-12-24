@@ -22,9 +22,9 @@
 
 | # | Module | Input | Description |
 |---|--------|-------|-------------|
-| 1 | Phone Intelligence | Nigerian phone number | Carrier, region, network type from NCC public prefix tables |
+| 1 | Phone Intelligence | Nigerian phone number | Operator from NCC's Mobile Number Allocation Table; area for landlines (phonenumbers library) |
 | 2 | IP Intelligence | IPv4 or IPv6 address | Geolocation, ISP, ASN, proxy/VPN/Tor detection |
-| 3 | Social Discovery | Username | Public profile search across 15 platforms |
+| 3 | Social Discovery | Username | Public profile search across 21 platforms, with the names shown on them |
 | 4 | URL Intelligence | URL | Full live web scan — SSL, WHOIS, redirect chain, page content, threat feeds, link probing |
 | 5 | Google Dorking | Any identifier | Targeted Google dork queries via SerpAPI or HTML scrape fallback |
 
@@ -198,7 +198,7 @@ Google Dorking runs automatically alongside every auto-detect scan.
     ├── utils/
     │   ├── validators.py  # Input sanitisation
     │   ├── helpers.py     # Shared utilities (levenshtein, safe_request)
-    │   └── constants.py   # Nigerian carrier/state maps, KNOWN_BRANDS list
+    │   └── constants.py   # Nigerian carrier map, KNOWN_BRANDS list
     ├── main.py            # CLI entry point
     └── version.py         # Version: 3.1.0
 ```
@@ -227,6 +227,7 @@ See `config/.env.example`. All keys are optional — the system degrades gracefu
 | Variable | Module | Purpose |
 |---|---|---|
 | `SERPAPI_KEY` | Google Dorking | SerpAPI backend — 100 free searches/month. Falls back to HTML scrape without this. |
+| `URLHAUS_AUTH_KEY` | URL Intelligence | URLhaus malware feed — free key from https://auth.abuse.ch. Reported as "not checked" without it. |
 | `IPINFO_TOKEN` | IP Intelligence | Geolocation, company, ASN, privacy |
 | `IPREGISTRY_API_KEY` | IP Intelligence | Threat levels, carrier data |
 | `MAXMIND_ACCOUNT_ID` / `MAXMIND_LICENSE_KEY` | IP Intelligence | GeoIP2 Insights |
