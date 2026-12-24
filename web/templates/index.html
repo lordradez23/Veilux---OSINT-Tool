@@ -3,122 +3,68 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>VEILUX-NG // OSINT</title>
+  <title>VEILUX-NG | OSINT</title>
+  <link rel="icon" href="data:," />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/style.css" />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/style.css?v={{ version }}" />
 </head>
 <body>
 
-  <!-- Ambient orbs -->
-  <div class="orb orb-1"></div>
-  <div class="orb orb-2"></div>
-  <div class="orb orb-3"></div>
+  <header class="topbar">
+    <div class="brand">VEILUX<span>-NG</span> <small>v{{ version }}</small></div>
+    <nav aria-label="Pages">
+      <button class="nav-btn active" id="nav-scan" aria-pressed="true">Scan</button>
+      <button class="nav-btn" id="nav-compliance" aria-pressed="false">Compliance</button>
+    </nav>
+  </header>
 
-  <!-- Matrix rain canvas -->
-  <canvas id="matrix-canvas"></canvas>
+  <main id="scan-view">
+    <section class="query">
+      <h1>Investigate a public identifier</h1>
 
-  <!-- Scanlines -->
-  <div class="scanlines"></div>
-
-  <!-- ── NAVBAR ── -->
-  <nav class="navbar">
-    <div class="nav-brand">
-      <span class="brand-bracket">[</span><span class="brand-name">VEILUX</span><span class="brand-ng">-NG</span><span class="brand-bracket">]</span>
-      <span class="brand-ver">v{{ version }}</span>
-    </div>
-    <div class="nav-status">
-      <span class="status-dot"></span>
-      <span class="status-text">SYSTEM ONLINE</span>
-      <span class="nav-divider"></span>
-      <span class="nav-ndpa">NDPA 2023</span>
-    </div>
-  </nav>
-
-  <!-- ── HERO ── -->
-  <section class="hero">
-
-    <div class="hero-tag">OPEN SOURCE INTELLIGENCE FRAMEWORK</div>
-
-    <h1 class="hero-title">
-      <span class="ht-top">INTELLIGENCE</span>
-      <span class="ht-bottom">RECON<span class="ht-dot">.</span></span>
-    </h1>
-
-    <p class="hero-desc">
-      Five-module OSINT engine &mdash; Phone &middot; IP &middot; Social &middot; URL &middot; Google<br>
-      Public data only &middot; Zero storage &middot; NDPA 2023 compliant
-    </p>
-
-    <!-- Module pills -->
-    <div class="pill-row">
-      <button class="pill active" data-feature="auto">AUTO</button>
-      <button class="pill" data-feature="phone_analysis">PHONE</button>
-      <button class="pill" data-feature="ip_intelligence">IP INTEL</button>
-      <button class="pill" data-feature="social_discovery">SOCIAL</button>
-      <button class="pill" data-feature="url_intelligence">URL INTEL</button>
-      <button class="pill" data-feature="google_dorking">GOOGLE DORK</button>
-      <button class="pill" data-feature="compliance">COMPLIANCE</button>
-    </div>
-
-    <!-- Search bar -->
-    <div class="search-wrap" id="input-section">
-      <div class="search-box" id="search-box">
-        <span class="search-tag" id="module-tag">AUTO</span>
-        <span class="search-slash">/</span>
-        <input
-          type="text"
-          id="target-input"
-          class="search-input"
-          placeholder="phone number, IP address, URL, or username..."
-          autocomplete="off"
-          spellcheck="false"
-        />
-        <button id="scan-btn" class="scan-btn">
-          <span id="scan-btn-text">EXECUTE</span>
-          <span class="scan-arrow">&rarr;</span>
-        </button>
-        <button id="abort-btn" class="abort-btn" style="display:none">ABORT</button>
+      <div class="modules" role="group" aria-label="Module">
+        <button class="module active" aria-pressed="true"  data-feature="auto">Auto</button>
+        <button class="module" aria-pressed="false" data-feature="phone_analysis">Phone</button>
+        <button class="module" aria-pressed="false" data-feature="ip_intelligence">IP</button>
+        <button class="module" aria-pressed="false" data-feature="social_discovery">Social</button>
+        <button class="module" aria-pressed="false" data-feature="url_intelligence">URL</button>
+        <button class="module" aria-pressed="false" data-feature="google_dorking">Google Dork</button>
       </div>
-      <p class="search-hint" id="input-hint">Auto-detecting input type — routes to the appropriate module automatically.</p>
-    </div>
 
-  </section>
+      <form class="search" id="scan-form">
+        <input type="text" id="target-input" aria-label="Target" aria-describedby="input-hint"
+               autocomplete="off" autocapitalize="none" spellcheck="false" autofocus />
+        <button type="submit" id="scan-btn" class="btn primary">Scan</button>
+        <button type="button" id="abort-btn" class="btn danger" hidden>Abort</button>
+      </form>
+      <p class="hint" id="input-hint"></p>
+    </section>
 
-  <!-- ── TERMINAL STREAM ── -->
-  <section class="stream-section" id="terminal-section" style="display:none">
-    <div class="stream-wrap">
-      <div class="stream-bar">
-        <div class="stream-dots">
-          <span class="sdot red"></span>
-          <span class="sdot amber"></span>
-          <span class="sdot lime"></span>
+    <div class="workspace">
+      <aside class="terminal" aria-label="Live log">
+        <div class="term-bar">
+          <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span class="term-title">veilux-ng</span>
+          <span class="term-time" id="term-time"></span>
+          <span class="term-state" id="term-state" role="status">Ready</span>
         </div>
-        <span class="stream-title">veilux-ng <span class="stream-dim">— live execution</span></span>
-        <span class="stream-badge" id="stream-badge">RUNNING</span>
-      </div>
-      <div class="stream-body" id="terminal-body"></div>
+        <div class="term-body" id="terminal-body" tabindex="0"></div>
+      </aside>
+
+      <section id="results-section" class="results" aria-label="Results"></section>
     </div>
-  </section>
+  </main>
 
-  <!-- ── RESULTS ── -->
-  <section class="results-section" id="results-section"></section>
+  <main id="compliance-view" hidden></main>
 
-  <!-- ── COMPLIANCE ── -->
-  <section class="compliance-section" id="compliance-section" style="display:none"></section>
-
-  <!-- ── FOOTER ── -->
-  <footer class="footer">
-    <span class="footer-brand">VEILUX-NG</span>
-    <span class="footer-sep">//</span>
+  <footer>
     <span>By Lordradeez.exe</span>
-    <span class="footer-sep">&middot;</span>
-    <span>Public data only — NDPA 2023 §31</span>
-    <span class="footer-sep">&middot;</span>
-    <span>No personal data stored</span>
+    <span>Public data only, NDPA 2023 s.31</span>
+    <span>Searches are not written to the logs</span>
   </footer>
 
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v={{ version }}"></script>
 </body>
 </html>
