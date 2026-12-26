@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Added
+- URL Intelligence checks the URL and the page's links with Google Safe Browsing when `GOOGLE_SAFE_BROWSING_KEY` is set
+
 ### Changed
 - Auto-detect runs the matching module and Google Dorking at the same time
 - `LOG_LEVEL`, `MAX_RETRIES` and `CACHE_TTL` now take effect; `REQUEST_TIMEOUT` was never used and is gone

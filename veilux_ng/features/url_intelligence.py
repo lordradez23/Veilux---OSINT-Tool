@@ -56,6 +56,7 @@ _WEIGHTS = {
     "double_slash_redirect": 15,
     "threat_intel_hit":      40,   # OpenPhish
     "urlhaus_hit":           45,   # URLhaus malware feed
+    "safe_browsing_hit":     70,   # Google Safe Browsing: enough for "likely malicious" by itself
     "urlscan_malicious":     35,   # URLScan verdict
     "redirect_chain_long":   10,   # 3+ hops
     "cross_domain_redirect": 15,   # redirects to different domain
@@ -75,6 +76,18 @@ _URLHAUS_API   = "https://urlhaus-api.abuse.ch/v1/url/"
 _URLSCAN_API   = "https://urlscan.io/api/v1/search/"
 _URLSCAN_RESULT = "https://urlscan.io/api/v1/result/{}/"
 _OPENPHISH_URL = "https://openphish.com/feed.txt"
+_SAFE_BROWSING_URL = "https://safebrowsing.googleapis.com/v5/urls:search"
+
+_SAFE_BROWSING_THREATS = {
+    "MALWARE": "malware", "SOCIAL_ENGINEERING": "phishing",
+    "UNWANTED_SOFTWARE": "unwanted software",
+    "POTENTIALLY_HARMFUL_APPLICATION": "harmful application",
+}
+# Google's terms require this notice, and "suspected" wording, wherever a match is shown
+_SAFE_BROWSING_NOTICE = (
+    "Advisory provided by Google (https://developers.google.com/safe-browsing/v4/advisory). "
+    "Its list can be wrong: some risky sites are missed and some safe sites are listed in error."
+)
 
 # Digits commonly swapped for look-alike letters (paypa1, g00gle)
 _LOOKALIKES = str.maketrans("01345", "oleas")
@@ -161,6 +174,8 @@ class URLIntelligenceReport(ModuleResult):
     threat_intel_hit: Optional[bool] = None          # OpenPhish
     urlhaus_hit: Optional[bool] = None
     urlhaus_threat: Optional[str] = None
+    safe_browsing_hit: Optional[bool] = None
+    safe_browsing_threat: Optional[str] = None
     urlscan_verdict: Optional[str] = None
     impersonated_brand: Optional[str] = None
 
@@ -181,6 +196,8 @@ class URLIntelligence:
     _openphish_cache: set[str] = set()
     _cache_expires: float = 0.0   # time.monotonic() value
     _cache_lock: threading.Lock = threading.Lock()
+    # url -> (expiry, hit, threat); Google requires answers to be cached
+    _safe_browsing_cache: dict[str, tuple[float, bool, Optional[str]]] = {}
 
     def analyze(self, url: str) -> URLIntelligenceReport:
         if not validate_url(url):
@@ -215,7 +232,7 @@ class URLIntelligence:
                 flags.append(f"Domain is relatively new ({age_days} days old)")
                 score += _WEIGHTS["domain_age_very_new"]
 
-        openphish_hit, urlhaus_hit, urlhaus_threat, urlscan_verdict = ti_results
+        openphish_hit, urlhaus_hit, urlhaus_threat, urlscan_verdict, google_hit, google_threat = ti_results
         warnings: list[str] = []
         if openphish_hit is None:
             warnings.append("OpenPhish could not be checked.")
@@ -224,6 +241,14 @@ class URLIntelligence:
                 "URLhaus could not be checked." if settings.URLHAUS_AUTH_KEY
                 else "URLhaus was not checked: set URLHAUS_AUTH_KEY (free) to enable it."
             )
+        if google_hit is None:
+            warnings.append(
+                "Google Safe Browsing could not be checked." if settings.GOOGLE_SAFE_BROWSING_KEY
+                else "Google Safe Browsing was not checked: set GOOGLE_SAFE_BROWSING_KEY (free) to enable it."
+            )
+        if google_hit:
+            flags.append(f"Listed by Google Safe Browsing as suspected {google_threat}")
+            score += _WEIGHTS["safe_browsing_hit"]
         if openphish_hit:
             flags.append("URL found in OpenPhish phishing feed")
             score += _WEIGHTS["threat_intel_hit"]
@@ -263,6 +288,9 @@ class URLIntelligence:
             flags.append(f"Page title references '{brand}' but domain does not match")
             score += _WEIGHTS["suspicious_page_title"]
 
+        if google_hit or any("Google Safe Browsing" in e for l in extracted_links for e in l.evidence):
+            warnings.append(_SAFE_BROWSING_NOTICE)
+
         # Outbound link risk
         suspicious_links = [l for l in extracted_links if l.disposition in ("SUSPICIOUS", "DANGEROUS")]
         link_penalty = min(len(suspicious_links) * _WEIGHTS["external_link_risk"], 20)
@@ -282,6 +310,7 @@ class URLIntelligence:
         if ssl_valid is not None:   sources.append("ssl")
         if openphish_hit is not None: sources.append("openphish")
         if urlhaus_hit is not None: sources.append("urlhaus")
+        if google_hit is not None:  sources.append("google_safe_browsing")
         if urlscan_verdict:         sources.append("urlscan")
         if http_status is not None: sources.append("http_fetch")
 
@@ -322,6 +351,8 @@ class URLIntelligence:
             threat_intel_hit=openphish_hit,
             urlhaus_hit=urlhaus_hit,
             urlhaus_threat=urlhaus_threat,
+            safe_browsing_hit=google_hit,
+            safe_browsing_threat=google_threat,
             urlscan_verdict=urlscan_verdict,
             impersonated_brand=brand,
             verdict=self._verdict(score, openphish_hit or urlhaus_hit),
@@ -431,14 +462,15 @@ class URLIntelligence:
     # ------------------------------------------------------------------
 
     def _check_all_threat_intel(self, url: str):
-        with ScanPool(max_workers=3) as pool:
+        with ScanPool(max_workers=4) as pool:
             f_op  = pool.submit(self._check_openphish, url)
             f_uh  = pool.submit(self._check_urlhaus, url)
             f_us  = pool.submit(self._check_urlscan, url)
+            f_gsb = pool.submit(self._check_safe_browsing, url)
             op    = f_op.result()
             uh_hit, uh_threat = f_uh.result()
             us_verdict = f_us.result()
-        return op, uh_hit, uh_threat, us_verdict
+        return op, uh_hit, uh_threat, us_verdict, *f_gsb.result()
 
     def _check_openphish(self, url: str) -> Optional[bool]:
         with self.__class__._cache_lock:
@@ -472,6 +504,35 @@ class URLIntelligence:
         except Exception as exc:
             logger.debug("URLhaus check failed: %s", type(exc).__name__)
         return None, None
+
+    def _check_safe_browsing(self, url: str) -> tuple[Optional[bool], Optional[str]]:
+        """Return (hit, threat); hit is None when Google could not be asked."""
+        if not settings.GOOGLE_SAFE_BROWSING_KEY:
+            return None, None
+        cache, now = self._safe_browsing_cache, time.monotonic()
+        expires, hit, threat = cache.get(url, (0.0, False, None))
+        if now < expires:
+            return hit, threat
+        try:
+            resp = safe_request(
+                _SAFE_BROWSING_URL,
+                params={"urls": url},
+                headers={"X-Goog-Api-Key": settings.GOOGLE_SAFE_BROWSING_KEY},
+                timeout=8,
+            )
+            if resp is None or resp.status_code != 200:
+                return None, None
+            data = resp.json()
+            found = {t for match in data.get("threats", []) for t in match.get("threatTypes", [])}
+            threat = ", ".join(label for t, label in _SAFE_BROWSING_THREATS.items() if t in found) or None
+            ttl = float(data.get("cacheDuration", "0s").rstrip("s"))
+        except Exception as exc:
+            logger.debug("Safe Browsing check failed: %s", type(exc).__name__)
+            return None, None
+        for old in [u for u, entry in list(cache.items()) if entry[0] <= now]:
+            cache.pop(old, None)
+        cache[url] = (now + ttl, threat is not None, threat)
+        return threat is not None, threat
 
     def _check_urlscan(self, url: str) -> Optional[str]:
         """Verdict of the latest public scan, or None if there is none to read."""
@@ -742,6 +803,11 @@ class URLIntelligence:
                 risk_points += 5   # hard evidence — jumps straight to CONFIRMED
         else:
             evidence.append("unreachable — no response")
+
+        google_hit, google_threat = self._check_safe_browsing(url)   # works for dead links too
+        if google_hit:
+            evidence.append(f"listed by Google Safe Browsing as suspected {google_threat}")
+            risk_points += 5
 
         # ── 4. Derive disposition + confidence from evidence ───────────
         #

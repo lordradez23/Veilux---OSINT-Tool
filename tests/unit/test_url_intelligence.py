@@ -29,14 +29,14 @@ class TestValidation:
 class TestModuleResultBase:
     @patch("veilux_ng.features.url_intelligence.URLIntelligence._check_ssl", return_value=(True, "CA", None, None))
     @patch("veilux_ng.features.url_intelligence.URLIntelligence._check_domain_age", return_value=(500, "Reg", None))
-    @patch("veilux_ng.features.url_intelligence.URLIntelligence._check_all_threat_intel", return_value=(False, False, None, None))
+    @patch("veilux_ng.features.url_intelligence.URLIntelligence._check_all_threat_intel", return_value=(False, False, None, None, None, None))
     def test_module_field(self, _ti, _age, _ssl):
         r = _analyzer.analyze("https://example.com")
         assert r.module == "url_intelligence"
 
     @patch("veilux_ng.features.url_intelligence.URLIntelligence._check_ssl", return_value=(True, "CA", None, None))
     @patch("veilux_ng.features.url_intelligence.URLIntelligence._check_domain_age", return_value=(500, "Reg", None))
-    @patch("veilux_ng.features.url_intelligence.URLIntelligence._check_all_threat_intel", return_value=(False, False, None, None))
+    @patch("veilux_ng.features.url_intelligence.URLIntelligence._check_all_threat_intel", return_value=(False, False, None, None, None, None))
     def test_input_value_field(self, _ti, _age, _ssl):
         r = _analyzer.analyze("https://example.com")
         assert r.input_value == "https://example.com"
@@ -45,7 +45,7 @@ class TestModuleResultBase:
 class TestRiskScoring:
     @patch("veilux_ng.features.url_intelligence.URLIntelligence._check_ssl", return_value=(True, "Let's Encrypt", None, None))
     @patch("veilux_ng.features.url_intelligence.URLIntelligence._check_domain_age", return_value=(1200, "GoDaddy", None))
-    @patch("veilux_ng.features.url_intelligence.URLIntelligence._check_all_threat_intel", return_value=(False, False, None, None))
+    @patch("veilux_ng.features.url_intelligence.URLIntelligence._check_all_threat_intel", return_value=(False, False, None, None, None, None))
     def test_legitimate_url_low_risk(self, _ti, _age, _ssl):
         report = _analyzer.analyze("https://www.google.com/search?q=test")
         assert report.risk_score < 45
@@ -53,14 +53,14 @@ class TestRiskScoring:
 
     @patch("veilux_ng.features.url_intelligence.URLIntelligence._check_ssl", return_value=(False, None, None, "No SSL found"))
     @patch("veilux_ng.features.url_intelligence.URLIntelligence._check_domain_age", return_value=(2, "Namecheap", None))
-    @patch("veilux_ng.features.url_intelligence.URLIntelligence._check_all_threat_intel", return_value=(False, False, None, None))
+    @patch("veilux_ng.features.url_intelligence.URLIntelligence._check_all_threat_intel", return_value=(False, False, None, None, None, None))
     def test_new_domain_no_ssl_high_risk(self, _ti, _age, _ssl):
         report = _analyzer.analyze("http://g00gle-login.xyz/verify")
         assert report.risk_score >= 45
 
     @patch("veilux_ng.features.url_intelligence.URLIntelligence._check_ssl", return_value=(True, "DigiCert", None, None))
     @patch("veilux_ng.features.url_intelligence.URLIntelligence._check_domain_age", return_value=(500, "Registrar", None))
-    @patch("veilux_ng.features.url_intelligence.URLIntelligence._check_all_threat_intel", return_value=(True, False, None, None))
+    @patch("veilux_ng.features.url_intelligence.URLIntelligence._check_all_threat_intel", return_value=(True, False, None, None, None, None))
     def test_threat_intel_hit_is_critical(self, _ti, _age, _ssl):
         report = _analyzer.analyze("https://confirmed-phish.example.com/login")
         assert report.threat_intel_hit is True
@@ -69,7 +69,7 @@ class TestRiskScoring:
 
     @patch("veilux_ng.features.url_intelligence.URLIntelligence._check_ssl", return_value=(True, "CA", None, None))
     @patch("veilux_ng.features.url_intelligence.URLIntelligence._check_domain_age", return_value=(300, "Reg", None))
-    @patch("veilux_ng.features.url_intelligence.URLIntelligence._check_all_threat_intel", return_value=(False, False, None, None))
+    @patch("veilux_ng.features.url_intelligence.URLIntelligence._check_all_threat_intel", return_value=(False, False, None, None, None, None))
     def test_at_symbol_flagged(self, _ti, _age, _ssl):
         report = _analyzer.analyze("http://legit.com@evil.com/path")
         flags_text = " ".join(report.flags)
@@ -77,7 +77,7 @@ class TestRiskScoring:
 
     @patch("veilux_ng.features.url_intelligence.URLIntelligence._check_ssl", return_value=(True, "CA", None, None))
     @patch("veilux_ng.features.url_intelligence.URLIntelligence._check_domain_age", return_value=(300, "Reg", None))
-    @patch("veilux_ng.features.url_intelligence.URLIntelligence._check_all_threat_intel", return_value=(False, False, None, None))
+    @patch("veilux_ng.features.url_intelligence.URLIntelligence._check_all_threat_intel", return_value=(False, False, None, None, None, None))
     def test_brand_impersonation_detected(self, _ti, _age, _ssl):
         report = _analyzer.analyze("https://paypa1.com/login")
         assert report.impersonated_brand is not None
@@ -90,7 +90,7 @@ class TestRiskScoring:
 
     @patch("veilux_ng.features.url_intelligence.URLIntelligence._check_ssl", return_value=(True, "CA", None, None))
     @patch("veilux_ng.features.url_intelligence.URLIntelligence._check_domain_age", return_value=(300, "Reg", None))
-    @patch("veilux_ng.features.url_intelligence.URLIntelligence._check_all_threat_intel", return_value=(False, False, None, None))
+    @patch("veilux_ng.features.url_intelligence.URLIntelligence._check_all_threat_intel", return_value=(False, False, None, None, None, None))
     def test_verdict_not_definitive_for_heuristic(self, _ti, _age, _ssl):
         """Heuristic scores must not claim confirmed malice without TI hit."""
         report = _analyzer.analyze("http://g00gle-login.xyz/verify")
@@ -98,7 +98,7 @@ class TestRiskScoring:
 
     @patch("veilux_ng.features.url_intelligence.URLIntelligence._check_ssl", return_value=(None, None, None, None))
     @patch("veilux_ng.features.url_intelligence.URLIntelligence._check_domain_age", return_value=(None, None, None))
-    @patch("veilux_ng.features.url_intelligence.URLIntelligence._check_all_threat_intel", return_value=(False, False, None, None))
+    @patch("veilux_ng.features.url_intelligence.URLIntelligence._check_all_threat_intel", return_value=(False, False, None, None, None, None))
     def test_unavailable_checks_do_not_crash(self, _ti, _age, _ssl):
         report = _analyzer.analyze("https://example.com")
         assert report is not None
@@ -116,7 +116,7 @@ def _response(url, body=b"", status=200, history=()):
 
 @patch("veilux_ng.features.url_intelligence.URLIntelligence._check_ssl", return_value=(True, "CA", 90, None))
 @patch("veilux_ng.features.url_intelligence.URLIntelligence._check_domain_age", return_value=(500, "Reg", None))
-@patch("veilux_ng.features.url_intelligence.URLIntelligence._check_all_threat_intel", return_value=(False, False, None, None))
+@patch("veilux_ng.features.url_intelligence.URLIntelligence._check_all_threat_intel", return_value=(False, False, None, None, None, None))
 class TestLivePageScan:
     def test_page_redirect_and_links_analysed(self, _ti, _age, _ssl):
         body = (b"<title>Home</title><form><input type='password'></form>"
@@ -208,6 +208,53 @@ class TestThreatFeeds:
             _analyzer._check_openphish("http://bad.example/")
         assert fetch.call_count == downloads
 
+    def _google(self, monkeypatch, resp, key="k"):
+        monkeypatch.setenv("GOOGLE_SAFE_BROWSING_KEY", key)
+        monkeypatch.setattr(URLIntelligence, "_safe_browsing_cache", {})
+        fetch = MagicMock(return_value=resp)
+        monkeypatch.setattr("veilux_ng.features.url_intelligence.safe_request", fetch)
+        return fetch
+
+    @pytest.mark.parametrize("payload,status,expected", [
+        ({"threats": [{"url": "a", "threatTypes": ["SOCIAL_ENGINEERING"]},
+                      {"url": "b", "threatTypes": ["MALWARE"]}]}, 200, (True, "malware, phishing")),
+        ({"cacheDuration": "300s"}, 200, (False, None)),
+        ({"threats": [{"threatTypes": ["THREAT_TYPE_UNSPECIFIED"]}]}, 200, (False, None)),
+        ({"error": {"code": 400}}, 400, (None, None)),
+        ([], 200, (None, None)),
+    ])
+    def test_safe_browsing_states(self, monkeypatch, payload, status, expected):
+        self._google(monkeypatch, self._json(payload, status))
+        assert _analyzer._check_safe_browsing("https://example.com") == expected
+
+    def test_safe_browsing_without_key_sends_nothing(self, monkeypatch):
+        fetch = self._google(monkeypatch, None, key="")
+        assert _analyzer._check_safe_browsing("https://example.com") == (None, None)
+        fetch.assert_not_called()
+
+    @pytest.mark.parametrize("duration,requests_sent", [("300s", 1), ("0s", 2)])
+    def test_safe_browsing_answer_is_cached(self, monkeypatch, duration, requests_sent):
+        fetch = self._google(monkeypatch, self._json(
+            {"threats": [{"threatTypes": ["MALWARE"]}], "cacheDuration": duration}))
+        for _ in range(2):
+            assert _analyzer._check_safe_browsing("https://example.com") == (True, "malware")
+        assert fetch.call_count == requests_sent
+        assert "k" not in fetch.call_args.kwargs["params"].values()   # key goes in a header
+
+    def test_safe_browsing_hit_is_suspected_and_credited(self, monkeypatch):
+        with patch.object(_analyzer, "_check_ssl", return_value=(True, "CA", 90, None)), \
+             patch.object(_analyzer, "_check_domain_age", return_value=(500, "Reg", None)), \
+             patch.object(_analyzer, "_check_all_threat_intel",
+                          return_value=(False, False, None, None, True, "phishing")):
+            r = _analyzer.analyze("https://example.com")
+        assert r.risk_level == "CRITICAL" and r.verdict.startswith("LIKELY")
+        assert any("suspected phishing" in f for f in r.flags)
+        assert any("Advisory provided by Google" in w for w in r.warnings)
+
+    def test_safe_browsing_marks_dead_link_dangerous(self, monkeypatch):
+        monkeypatch.setattr(_analyzer, "_check_safe_browsing", lambda url: (True, "malware"))
+        assert _analyzer._probe_link("https://example.com/x", "example.com", "").disposition == "DANGEROUS"
+
     @pytest.mark.parametrize("malicious,verdict", [(True, "malicious"), (False, "clean")])
     def test_urlscan_reads_full_result(self, monkeypatch, malicious, verdict):
         replies = {"search": self._json({"results": [{"_id": "abc"}]}),
@@ -223,7 +270,7 @@ class TestThreatFeeds:
 
     @patch("veilux_ng.features.url_intelligence.URLIntelligence._check_ssl", return_value=(True, "CA", 90, None))
     @patch("veilux_ng.features.url_intelligence.URLIntelligence._check_domain_age", return_value=(500, "Reg", None))
-    @patch("veilux_ng.features.url_intelligence.URLIntelligence._check_all_threat_intel", return_value=(None, None, None, None))
+    @patch("veilux_ng.features.url_intelligence.URLIntelligence._check_all_threat_intel", return_value=(None, None, None, None, None, None))
     def test_unchecked_feeds_reported(self, _ti, _age, _ssl):
         r = _analyzer.analyze("https://example.com")
         assert r.urlhaus_hit is None and r.threat_intel_hit is None

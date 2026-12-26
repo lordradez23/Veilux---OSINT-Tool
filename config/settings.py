@@ -37,6 +37,10 @@ class Settings:
     @property
     def URLHAUS_AUTH_KEY(self) -> str:    return os.getenv("URLHAUS_AUTH_KEY", "")
 
+    # URL Intelligence — optional (Google Safe Browsing)
+    @property
+    def GOOGLE_SAFE_BROWSING_KEY(self) -> str: return os.getenv("GOOGLE_SAFE_BROWSING_KEY", "")
+
     # Google Dorking — optional (SerpAPI)
     @property
     def SERPAPI_KEY(self) -> str:         return os.getenv("SERPAPI_KEY", "")

@@ -77,7 +77,7 @@ class TestExplicitFeatureSelection:
              patch("veilux_ng.features.url_intelligence.URLIntelligence._check_domain_age",
                    return_value=(500, "Reg", None)), \
              patch("veilux_ng.features.url_intelligence.URLIntelligence._check_all_threat_intel",
-                   return_value=(False, False, None, None)):
+                   return_value=(False, False, None, None, None, None)):
             report = engine.investigate("https://example.com", feature="url_intelligence")
         assert "url_intelligence" in report.results
 
@@ -113,7 +113,7 @@ class TestAutoDetectionRouting:
              patch("veilux_ng.features.url_intelligence.URLIntelligence._check_domain_age",
                    return_value=(500, "Reg", None)), \
              patch("veilux_ng.features.url_intelligence.URLIntelligence._check_all_threat_intel",
-                   return_value=(False, False, None, None)):
+                   return_value=(False, False, None, None, None, None)):
             report = engine.investigate("https://example.com")
         assert "url_intelligence" in report.results
 
@@ -228,7 +228,7 @@ def test_batch_writes_one_file_per_target_in_the_output_folder(tmp_path, monkeyp
     out = tmp_path / "reports"
     monkeypatch.setattr("sys.argv", ["veilux", "--batch", str(targets), "--output", str(out)])
     with patch("veilux_ng.features.url_intelligence.URLIntelligence._run_parallel",
-               return_value=((True, "CA", 90, None), (500, "Reg", None), (False, False, None, None),
+               return_value=((True, "CA", 90, None), (500, "Reg", None), (False, False, None, None, None, None),
                              (None, None, None, None, None, [], False, False, False, False, [], [], None))):
         run_cli()
     assert sorted(p.name for p in out.iterdir()) == [

@@ -12,7 +12,8 @@ from veilux_ng.features import url_intelligence
 from veilux_ng.utils import helpers
 
 _KEYS = ("SERPAPI_KEY", "IPREGISTRY_API_KEY", "VERIPHONE_API_KEY", "IPINFO_TOKEN",
-         "SPUR_API_TOKEN", "MAXMIND_ACCOUNT_ID", "MAXMIND_LICENSE_KEY", "URLHAUS_AUTH_KEY")
+         "SPUR_API_TOKEN", "MAXMIND_ACCOUNT_ID", "MAXMIND_LICENSE_KEY", "URLHAUS_AUTH_KEY",
+         "GOOGLE_SAFE_BROWSING_KEY")
 
 
 def _refuse(self, method, url, **kwargs):
