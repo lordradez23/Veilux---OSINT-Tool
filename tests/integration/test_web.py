@@ -7,7 +7,7 @@ import logging
 import threading
 
 import pytest
-from veilux_ng.core.scan import ScanPool
+from veilux_ng.core.scan import ScanPool, check_aborted
 from veilux_ng.utils.helpers import safe_request
 from web import app as web
 
@@ -72,3 +72,30 @@ def test_concurrent_scans_do_not_share_logs(client, monkeypatch):
 def test_page_shows_current_version(client):
     from veilux_ng import __version__
     assert f"v{__version__}" in client.get("/").get_data(as_text=True)
+
+
+def test_scan_request_must_be_json(client):
+    # A form post from another website arrives as text/plain; browsers preflight real JSON.
+    resp = client.post("/api/investigate", data='{"identifier": "x", "scan_id": "x"}', content_type="text/plain")
+    assert resp.status_code == 415
+
+
+def test_closing_the_page_stops_the_scan(client, monkeypatch):
+    stopped = threading.Event()
+
+    def investigate(identifier, feature=None):
+        logging.getLogger("veilux.engine").info("started")
+        try:
+            while True:
+                check_aborted()
+                stopped.wait(0.01)
+        finally:
+            stopped.set()
+
+    monkeypatch.setattr(web.engine, "investigate", investigate)
+    _start(client, "closed-page")
+    stream = client.get("/api/logs/closed-page")
+    next(stream.response)
+    stream.close()
+    assert stopped.wait(5)
+    assert "closed-page" not in web._scans

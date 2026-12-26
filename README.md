@@ -125,7 +125,7 @@ The URL Intelligence module performs a full live web scan, not just structural a
 - External link extraction — up to 30 links probed concurrently via `ThreadPoolExecutor`
 - Per-link disposition badge: CLEAN / CAUTION / SUSPICIOUS / DANGEROUS
 - Per-link confidence level: LOW / MEDIUM / HIGH / CONFIRMED — derived from how many independent evidence source types fired (structural, http, ssl, content, threat_feed)
-- Threat feed cross-reference: OpenPhish, URLhaus, URLScan
+- Threat feed cross-reference: OpenPhish, URLhaus, Google Safe Browsing, URLScan
 
 ---
 
@@ -228,6 +228,7 @@ See `config/.env.example`. All keys are optional — the system degrades gracefu
 |---|---|---|
 | `SERPAPI_KEY` | Google Dorking | SerpAPI backend — 100 free searches/month. Falls back to HTML scrape without this. |
 | `URLHAUS_AUTH_KEY` | URL Intelligence | URLhaus malware feed — free key from https://auth.abuse.ch. Reported as "not checked" without it. |
+| `GOOGLE_SAFE_BROWSING_KEY` | URL Intelligence | Google Safe Browsing: enable "Safe Browsing API" in [Google Cloud](https://console.cloud.google.com) and create a key. Free, non-commercial use only. Scanned URLs and page links are sent to Google. Its list can miss sites or contain errors ([advisory](https://developers.google.com/safe-browsing/v4/advisory)). |
 | `IPINFO_TOKEN` | IP Intelligence | Geolocation, company, ASN, privacy |
 | `IPREGISTRY_API_KEY` | IP Intelligence | Threat levels, carrier data |
 | `MAXMIND_ACCOUNT_ID` / `MAXMIND_LICENSE_KEY` | IP Intelligence | GeoIP2 Insights |

@@ -37,36 +37,23 @@ class Settings:
     @property
     def URLHAUS_AUTH_KEY(self) -> str:    return os.getenv("URLHAUS_AUTH_KEY", "")
 
+    # URL Intelligence — optional (Google Safe Browsing)
+    @property
+    def GOOGLE_SAFE_BROWSING_KEY(self) -> str: return os.getenv("GOOGLE_SAFE_BROWSING_KEY", "")
+
     # Google Dorking — optional (SerpAPI)
     @property
     def SERPAPI_KEY(self) -> str:         return os.getenv("SERPAPI_KEY", "")
 
     # Logging
     @property
-    def LOG_LEVEL(self) -> str:           return os.getenv("LOG_LEVEL", "INFO")
+    def LOG_LEVEL(self) -> str:           return os.getenv("LOG_LEVEL") or "INFO"
 
     # Request settings
     @property
-    def REQUEST_TIMEOUT(self) -> int:     return int(os.getenv("REQUEST_TIMEOUT", "10"))
+    def MAX_RETRIES(self) -> int:         return int(os.getenv("MAX_RETRIES") or 2)
     @property
-    def MAX_RETRIES(self) -> int:         return int(os.getenv("MAX_RETRIES", "2"))
-    @property
-    def CACHE_TTL(self) -> int:           return int(os.getenv("CACHE_TTL", "3600"))
-
-
-class DevelopmentSettings(Settings):
-    @property
-    def LOG_LEVEL(self) -> str: return "DEBUG"
-
-
-class ProductionSettings(Settings):
-    @property
-    def LOG_LEVEL(self) -> str: return "WARNING"
-
-
-class TestingSettings(Settings):
-    @property
-    def LOG_LEVEL(self) -> str: return "ERROR"
+    def CACHE_TTL(self) -> int:           return int(os.getenv("CACHE_TTL") or 3600)
 
 
 settings = Settings()

@@ -10,7 +10,6 @@ import queue
 import threading
 import logging
 import dataclasses
-from datetime import datetime
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -56,7 +55,7 @@ def index():
 
 @app.route("/api/investigate", methods=["POST"])
 def investigate():
-    body       = request.get_json(force=True)
+    body       = request.get_json()   # JSON content type only: other sites cannot send it here
     identifier = (body.get("identifier") or "").strip()
     feature    = (body.get("feature") or "auto").strip() or "auto"
     scan_id    = (body.get("scan_id") or "").strip()
@@ -85,7 +84,7 @@ def investigate():
                 feature=None if feature == "auto" else feature,
             )
             if not abort.is_set():
-                q.put({"type": "done", "result": _serialise_report(report)})
+                q.put({"type": "done", "result": report.to_dict()})
         except ScanAborted:
             pass
         except Exception as exc:
@@ -122,7 +121,7 @@ def log_stream(scan_id):
         q = None
         for _ in range(50):
             with _scans_lock:
-                q, _ = _scans.get(scan_id, (None, None))
+                q, abort = _scans.get(scan_id, (None, None))
             if q is not None:
                 break
             import time; time.sleep(0.1)
@@ -144,6 +143,7 @@ def log_stream(scan_id):
                 if item.get("type") in ("done", "error"):
                     break
         finally:
+            abort.set()   # the page was closed: stop scanning for nobody
             with _scans_lock:
                 _scans.pop(scan_id, None)
 
@@ -162,33 +162,6 @@ def log_stream(scan_id):
 def compliance():
     results = engine.compliance_report()
     return jsonify([dataclasses.asdict(r) for r in results])
-
-
-# ---------------------------------------------------------------------------
-# Serialisation
-# ---------------------------------------------------------------------------
-
-def _serialise_report(report) -> dict:
-    return {
-        "identifier":    report.identifier,
-        "detected_type": report.detected_type,
-        "timestamp":     report.timestamp,
-        "results":       {k: _serialise(v) for k, v in report.results.items()},
-        "errors":        report.errors,
-        "compliance":    report.compliance,
-    }
-
-
-def _serialise(obj):
-    if dataclasses.is_dataclass(obj) and not isinstance(obj, type):
-        return {k: _serialise(v) for k, v in dataclasses.asdict(obj).items()}
-    if isinstance(obj, dict):
-        return {k: _serialise(v) for k, v in obj.items()}
-    if isinstance(obj, (list, tuple)):
-        return [_serialise(i) for i in obj]
-    if isinstance(obj, datetime):
-        return obj.isoformat()
-    return obj
 
 
 if __name__ == "__main__":

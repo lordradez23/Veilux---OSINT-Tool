@@ -77,7 +77,7 @@ class TestExplicitFeatureSelection:
              patch("veilux_ng.features.url_intelligence.URLIntelligence._check_domain_age",
                    return_value=(500, "Reg", None)), \
              patch("veilux_ng.features.url_intelligence.URLIntelligence._check_all_threat_intel",
-                   return_value=(False, False, None, None)):
+                   return_value=(False, False, None, None, None, None)):
             report = engine.investigate("https://example.com", feature="url_intelligence")
         assert "url_intelligence" in report.results
 
@@ -113,7 +113,7 @@ class TestAutoDetectionRouting:
              patch("veilux_ng.features.url_intelligence.URLIntelligence._check_domain_age",
                    return_value=(500, "Reg", None)), \
              patch("veilux_ng.features.url_intelligence.URLIntelligence._check_all_threat_intel",
-                   return_value=(False, False, None, None)):
+                   return_value=(False, False, None, None, None, None)):
             report = engine.investigate("https://example.com")
         assert "url_intelligence" in report.results
 
@@ -198,3 +198,38 @@ class TestModuleIsolation:
         assert "phone_analysis" in report.results
         assert "ip_intelligence" not in report.results
         assert "ip_intelligence" not in report.errors
+
+
+def test_auto_modules_run_together_and_keep_their_order(engine):
+    import threading
+    both_running = threading.Barrier(2, timeout=5)   # breaks if they run one after the other
+    dorking_done = threading.Event()
+
+    def main_module(_identifier):
+        both_running.wait()
+        dorking_done.wait(5)
+        return "main"
+
+    def dorking(*_args):
+        both_running.wait()
+        dorking_done.set()
+        return "dork"
+
+    with patch.object(engine.phone_analysis, "analyze", main_module), \
+         patch.object(engine.google_dorking, "analyze", dorking):
+        report = engine.investigate("08031234567")
+    assert list(report.results.items()) == [("phone_analysis", "main"), ("google_dorking", "dork")]
+
+
+def test_batch_writes_one_file_per_target_in_the_output_folder(tmp_path, monkeypatch):
+    from veilux_ng.cli.commands import run_cli
+    targets = tmp_path / "targets.txt"
+    targets.write_text("8.8.8.8\n8.8.8.9\nhttps://example.com/a?b=1\n", encoding="utf-8")
+    out = tmp_path / "reports"
+    monkeypatch.setattr("sys.argv", ["veilux", "--batch", str(targets), "--output", str(out)])
+    with patch("veilux_ng.features.url_intelligence.URLIntelligence._run_parallel",
+               return_value=((True, "CA", 90, None), (500, "Reg", None), (False, False, None, None, None, None),
+                             (None, None, None, None, None, [], False, False, False, False, [], [], None))):
+        run_cli()
+    assert sorted(p.name for p in out.iterdir()) == [
+        "001_8.8.8.8_report.txt", "002_8.8.8.9_report.txt", "003_https_example.com_a_b_1_report.txt"]

@@ -112,3 +112,13 @@ class TestNonPublicAddressesBlocked:
         monkeypatch.setattr("veilux_ng.features.url_intelligence.resolve_public", resolve_public)
         with pytest.raises(ValidationError, match="non-public"):
             URLIntelligence().analyze("http://127.0.0.1:5000/")
+
+
+@pytest.mark.parametrize("env,attempts", [("0", 1), ("1", 2), ("", 3)])
+def test_max_retries_setting_is_used(monkeypatch, env, attempts):
+    monkeypatch.setenv("MAX_RETRIES", env)
+    monkeypatch.setattr(helpers.time, "sleep", lambda s: None)
+    with patch("veilux_ng.utils.helpers.requests.Session.request",
+               side_effect=helpers.requests.ConnectionError) as req:
+        assert safe_request("https://example.com") is None
+    assert req.call_count == attempts

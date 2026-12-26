@@ -12,7 +12,8 @@ from veilux_ng.features import url_intelligence
 from veilux_ng.utils import helpers
 
 _KEYS = ("SERPAPI_KEY", "IPREGISTRY_API_KEY", "VERIPHONE_API_KEY", "IPINFO_TOKEN",
-         "SPUR_API_TOKEN", "MAXMIND_ACCOUNT_ID", "MAXMIND_LICENSE_KEY", "URLHAUS_AUTH_KEY")
+         "SPUR_API_TOKEN", "MAXMIND_ACCOUNT_ID", "MAXMIND_LICENSE_KEY", "URLHAUS_AUTH_KEY",
+         "GOOGLE_SAFE_BROWSING_KEY")
 
 
 def _refuse(self, method, url, **kwargs):
@@ -57,7 +58,7 @@ def test_failures_do_not_log_keys_or_input(monkeypatch, feature, identifier, nee
         monkeypatch.setattr(url_intelligence, "resolve_public", helpers.resolve_public)
     # class-level feed cache: keep this test's fake feed out of the others
     monkeypatch.setattr(url_intelligence.URLIntelligence, "_openphish_cache", set())
-    monkeypatch.setattr(url_intelligence.URLIntelligence, "_cache_loaded", False)
+    monkeypatch.setattr(url_intelligence.URLIntelligence, "_cache_expires", 0.0)
 
     lines = []
     handler = logging.Handler()

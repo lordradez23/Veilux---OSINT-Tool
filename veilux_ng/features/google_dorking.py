@@ -128,8 +128,9 @@ class GoogleDorking:
                 if use_serpapi:
                     results = self._serpapi_search(query, settings.SERPAPI_KEY)
                 else:
+                    if number > 1:
+                        time.sleep(1.5)   # courtesy delay between scrape requests
                     results = self._scrape_search(query)
-                    time.sleep(1.5)   # courtesy delay between scrape requests
 
                 for r in results:
                     r.position = position

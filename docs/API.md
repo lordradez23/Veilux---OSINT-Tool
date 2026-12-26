@@ -144,9 +144,11 @@ class ModuleResult:
 | `flags` | `list[str]` | Specific indicators triggered |
 | `domain_age_days` | `int \| None` | Days since domain registration |
 | `ssl_valid` | `bool \| None` | SSL certificate validity |
-| `impersonated_brand` | `str \| None` | Brand being typosquatted |
+| `impersonated_brand` | `str \| None` | Brand the domain imitates, by look-alike spelling or as a subdomain |
 | `threat_intel_hit` | `bool \| None` | Found in OpenPhish feed; `None` = not checked |
 | `urlhaus_hit` | `bool \| None` | Found in URLhaus feed; `None` = not checked (needs `URLHAUS_AUTH_KEY`) |
+| `safe_browsing_hit` | `bool \| None` | Listed by Google Safe Browsing; `None` = not checked (needs `GOOGLE_SAFE_BROWSING_KEY`) |
+| `safe_browsing_threat` | `str \| None` | Suspected threat, such as `phishing` or `malware` |
 | `warnings` | `list[str]` | Checks that could not be run |
 | `verdict` | `str` | Human-readable summary |
 

@@ -295,6 +295,7 @@ function renderURL(r) {
     + facts([
       feed("OpenPhish", r.threat_intel_hit),
       feed("URLhaus", r.urlhaus_hit, r.urlhaus_threat),
+      feed("Google Safe Browsing", r.safe_browsing_hit, r.safe_browsing_threat && `suspected ${r.safe_browsing_threat}`),
       ["URLScan", r.urlscan_verdict || "No data", r.urlscan_verdict === "malicious" ? "bad" : r.urlscan_verdict === "clean" ? "good" : ""],
       ["Imitates a brand", r.impersonated_brand || "No sign", r.impersonated_brand ? "bad" : "good"],
       ["Certificate", r.ssl_valid == null ? "Not checked" : r.ssl_valid ? "Valid" : "Not valid", r.ssl_valid == null ? "warn" : r.ssl_valid ? "good" : "bad"],
