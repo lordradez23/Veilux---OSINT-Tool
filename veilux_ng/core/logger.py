@@ -10,6 +10,8 @@ import logging
 import os
 from datetime import datetime
 
+from config.settings import settings
+
 
 LOG_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "logs")
 os.makedirs(LOG_DIR, exist_ok=True)
@@ -26,9 +28,9 @@ def get_logger(name: str) -> logging.Logger:
 
     logger.setLevel(logging.DEBUG)
 
-    # Console handler — INFO and above only
+    # Console handler — LOG_LEVEL and above (INFO by default)
     ch = logging.StreamHandler()
-    ch.setLevel(logging.INFO)
+    ch.setLevel(settings.LOG_LEVEL.upper())
     ch.setFormatter(logging.Formatter(_LOG_FORMAT, _DATE_FORMAT))
 
     # File handler — DEBUG and above, rotated daily

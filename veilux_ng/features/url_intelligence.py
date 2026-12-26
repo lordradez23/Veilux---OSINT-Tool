@@ -12,7 +12,7 @@ import ssl
 import socket
 import re
 import threading
-import hashlib
+import time
 from concurrent.futures import as_completed
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -78,6 +78,12 @@ _OPENPHISH_URL = "https://openphish.com/feed.txt"
 
 # Digits commonly swapped for look-alike letters (paypa1, g00gle)
 _LOOKALIKES = str.maketrans("01345", "oleas")
+
+# Middle part of two-part endings such as .com.ng and .co.uk
+_SECOND_LEVEL = {"com", "co", "org", "net", "gov", "edu", "ac"}
+
+# Domains that really do use a brand's name as a subdomain (outlook.live.com)
+_BRAND_SUBDOMAIN_OK = {"live.com", "office.com", "office365.com", "stackexchange.com"}
 
 
 # ---------------------------------------------------------------------------
@@ -173,7 +179,7 @@ class URLIntelligence:
     """
 
     _openphish_cache: set[str] = set()
-    _cache_loaded: bool = False
+    _cache_expires: float = 0.0   # time.monotonic() value
     _cache_lock: threading.Lock = threading.Lock()
 
     def analyze(self, url: str) -> URLIntelligenceReport:
@@ -238,7 +244,7 @@ class URLIntelligence:
         flags.extend(http_flags)
         for f in http_flags:
             if "redirect" in f.lower():
-                score += _WEIGHTS["redirect_chain_long"] if "hops" in f else _WEIGHTS["cross_domain_redirect"]
+                score += _WEIGHTS["redirect_chain_long"] if f.startswith("Long") else _WEIGHTS["cross_domain_redirect"]
             if "login form" in f.lower():
                 score += _WEIGHTS["login_form_no_ssl"]
             if "iframe" in f.lower():
@@ -332,7 +338,7 @@ class URLIntelligence:
 
     def _run_parallel(self, url: str, domain: str):
         with ScanPool(max_workers=4) as pool:
-            f_ssl    = pool.submit(self._check_ssl, domain)
+            f_ssl    = pool.submit(self._check_ssl, urlparse(url).hostname)   # with www., which may be the only name served
             f_whois  = pool.submit(self._check_domain_age, domain)
             f_ti     = pool.submit(self._check_all_threat_intel, url)
             f_http   = pool.submit(self._fetch_and_analyse, url, domain)
@@ -384,11 +390,7 @@ class URLIntelligence:
                 not_after = cert.get("notAfter", "")
                 expiry_days = None
                 if not_after:
-                    try:
-                        exp = datetime.strptime(not_after, "%b %d %H:%M:%S %Y %Z")
-                        expiry_days = (exp - datetime.utcnow()).days
-                    except Exception:
-                        pass
+                    expiry_days = int((ssl.cert_time_to_seconds(not_after) - time.time()) // 86400)
                 return (
                     True,
                     issuer.get("organizationName", "Unknown CA"),
@@ -440,13 +442,13 @@ class URLIntelligence:
 
     def _check_openphish(self, url: str) -> Optional[bool]:
         with self.__class__._cache_lock:
-            if not self.__class__._cache_loaded:
+            if time.monotonic() >= self.__class__._cache_expires:
                 resp = safe_request(_OPENPHISH_URL, timeout=8)
                 if resp is None or resp.status_code != 200:
                     return None   # not cached, so the next scan tries again
                 self.__class__._openphish_cache = set(resp.text.strip().splitlines())
                 logger.info("OpenPhish loaded: %d entries", len(self.__class__._openphish_cache))
-                self.__class__._cache_loaded = True
+                self.__class__._cache_expires = time.monotonic() + settings.CACHE_TTL
         return url.strip() in self.__class__._openphish_cache
 
     def _check_urlhaus(self, url: str) -> tuple[Optional[bool], Optional[str]]:
@@ -502,13 +504,12 @@ class URLIntelligence:
         except Exception:
             return empty
 
-        if not resp:
+        if resp is None:   # a 4xx/5xx Response is falsy, but still worth analysing
             return empty
 
         # Redirect chain from response history
         redirect_chain: list[RedirectHop] = []
         for r in resp.history:
-            loc = r.headers.get("Location", r.url)
             redirect_chain.append(RedirectHop(
                 url=r.url,
                 status_code=r.status_code,
@@ -649,7 +650,7 @@ class URLIntelligence:
             risk_points += 2
         brand = self._check_brand_impersonation(domain)
         if brand:
-            evidence.append(f"domain resembles '{brand}' (typosquatting)")
+            evidence.append(f"domain resembles '{brand}'")
             risk_points += 3
 
         # ── 2. Live HTTP probe ─────────────────────────────────────────
@@ -804,9 +805,17 @@ class URLIntelligence:
     # ------------------------------------------------------------------
 
     def _check_brand_impersonation(self, domain: str) -> Optional[str]:
-        bare = domain.split(".")[0].lower()
-        if bare in KNOWN_BRANDS:
+        # shortcut: only common two-part endings are known, use the Public Suffix List if more are needed
+        labels = domain.lower().split(".")
+        two_part = len(labels) > 2 and len(labels[-1]) == 2 and labels[-2] in _SECOND_LEVEL
+        *subdomains, bare = labels[:-2 if two_part else -1] or labels
+        if bare in KNOWN_BRANDS or ".".join(labels[-2:]) in _BRAND_SUBDOMAIN_OK:
             return None
+        # Someone else's domain with a brand in front: paypal.evil-site.com
+        for label in subdomains:
+            label = label.translate(_LOOKALIKES)
+            if len(label) >= 5 and label in KNOWN_BRANDS:   # "x" or "ups" can be anyone's subdomain
+                return label
         plain = bare.translate(_LOOKALIKES)
         for brand in KNOWN_BRANDS:
             if plain == brand:

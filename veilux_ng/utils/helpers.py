@@ -10,6 +10,7 @@ from typing import Optional
 from urllib.parse import urlparse
 
 import requests
+from config.settings import settings
 from requests import Response
 from requests.adapters import HTTPAdapter
 from urllib3.connection import HTTPConnection, HTTPSConnection
@@ -99,16 +100,18 @@ def safe_request(
     url: str,
     method: str = "GET",
     timeout: int = 10,
-    retries: int = 2,
+    retries: Optional[int] = None,
     **kwargs,
 ) -> Optional[Response]:
     """
     Perform an HTTP request with retry logic and a consistent User-Agent.
     Returns the response for any HTTP status code — callers check status_code.
     Returns None on network/connection failure after all retries, or if the
-    URL or a redirect leads to a non-public address.
+    URL or a redirect leads to a non-public address. Retries default to MAX_RETRIES.
     """
     headers = {**_DEFAULT_HEADERS, **kwargs.pop("headers", {})}
+    if retries is None:
+        retries = settings.MAX_RETRIES
     for attempt in range(retries + 1):
         check_aborted()
         try:

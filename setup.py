@@ -13,6 +13,7 @@ setup(
         "python-whois>=0.9.4",
         "python-dotenv>=1.0.0",
         "colorama>=0.4.6",
+        "beautifulsoup4>=4.12.0",
     ],
     extras_require={
         "dev": [

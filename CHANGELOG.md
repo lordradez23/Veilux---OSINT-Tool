@@ -1,5 +1,23 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+- Auto-detect runs the matching module and Google Dorking at the same time
+- `LOG_LEVEL`, `MAX_RETRIES` and `CACHE_TTL` now take effect; `REQUEST_TIMEOUT` was never used and is gone
+- The OpenPhish feed is downloaded again after `CACHE_TTL` seconds instead of once per run
+- Closing the web page stops its scan
+- URL Intelligence flags brand names used as subdomains of other sites, such as `paypal.evil-site.com`
+
+### Fixed
+- Batch mode writes into the `--output` folder, with one numbered file per target (`8.8.8.8` and `8.8.8.9` used to overwrite each other)
+- URL Intelligence analyses pages that answer 4xx or 5xx instead of saying they did not load
+- The certificate check uses the full host name, so sites served only on `www.` are not marked as having no SSL
+- `beautifulsoup4` is installed with the package, so page analysis is no longer silently skipped
+
+### Security
+- The web interface only accepts scan requests sent as JSON, so other websites cannot start scans
+
 ## [3.1.0] — 2026
 
 ### Changed

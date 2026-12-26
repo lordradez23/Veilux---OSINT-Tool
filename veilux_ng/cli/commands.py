@@ -5,6 +5,7 @@ Run: python -m veilux_ng.main [--feature FEATURE] [target]
 """
 
 import argparse
+import re
 import sys
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -61,7 +62,7 @@ def run_cli() -> None:
     )
     parser.add_argument("target", nargs="?", help="Target input (phone, IP, URL, username)")
     parser.add_argument("-f", "--feature", choices=_FEATURES, help="Run a specific module explicitly")
-    parser.add_argument("--output", "-o", help="File path to write the report")
+    parser.add_argument("--output", "-o", help="File path to write the report (a folder with --batch)")
     parser.add_argument("--format", choices=["json", "txt"], default="json",
                         help="Output format when using --output (default: json)")
     parser.add_argument("--batch", "-b", help="Path to a text file with one target per line")
@@ -88,7 +89,8 @@ def run_cli() -> None:
                              ", ".join(report.results.keys()),
                              ", ".join(report.errors.keys())))
             if args.output:
-                out_path = Path(args.output).with_name(f"{Path(line).stem}_report.txt")
+                name = re.sub(r"[^\w.-]+", "_", line)[:100]
+                out_path = Path(args.output) / f"{len(summary):03d}_{name}_report.txt"
                 export_txt(report, formatted, str(out_path))
         print(f"\n{C.CYAN}Batch Summary:{R}")
         for tgt, typ, mods, errs in summary:

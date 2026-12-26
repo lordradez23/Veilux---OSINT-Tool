@@ -5,7 +5,7 @@ Every invocation is compliance-checked before execution.
 """
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Optional
 
@@ -13,7 +13,7 @@ from veilux_ng.core.compliance import ComplianceEngine
 from veilux_ng.core.logger import get_logger
 from veilux_ng.core.exceptions import ValidationError
 from veilux_ng.core.result import ModuleResult
-from veilux_ng.core.scan import check_aborted
+from veilux_ng.core.scan import ScanPool, check_aborted
 from veilux_ng.features.url_intelligence import URLIntelligence
 from veilux_ng.features.social_discovery import SocialDiscovery
 from veilux_ng.features.phone_analysis import PhoneAnalysis
@@ -45,25 +45,7 @@ class InvestigationReport:
 
     def to_dict(self) -> dict:
         """Serialise the report to a plain dict suitable for JSON export."""
-        import dataclasses
-
-        def _serialise(obj):
-            if dataclasses.is_dataclass(obj) and not isinstance(obj, type):
-                return {k: _serialise(v) for k, v in dataclasses.asdict(obj).items()}
-            if isinstance(obj, dict):
-                return {k: _serialise(v) for k, v in obj.items()}
-            if isinstance(obj, (list, tuple)):
-                return [_serialise(i) for i in obj]
-            return obj
-
-        return {
-            "identifier":    self.identifier,
-            "detected_type": self.detected_type,
-            "timestamp":     self.timestamp,
-            "results":       {k: _serialise(v) for k, v in self.results.items()},
-            "compliance":    self.compliance,
-            "errors":        self.errors,
-        }
+        return asdict(self)
 
 
 class VeiluxEngine:
@@ -148,8 +130,11 @@ class VeiluxEngine:
         }
         features = feature_map.get(report.detected_type, ["url_intelligence"])
         # Always append google_dorking to every auto-detect run
-        for feat in features + ["google_dorking"]:
-            self._run_single(identifier, feat, report)
+        features = features + ["google_dorking"]
+        with ScanPool(max_workers=len(features)) as pool:
+            list(pool.map(lambda feat: self._run_single(identifier, feat, report), features))
+        # Modules finish in any order; keep the main one first
+        report.results = {f: report.results[f] for f in features if f in report.results}
 
     def _dispatch(self, identifier: str, feature: str, detected_type: str = "") -> Any:
         dispatch_table = {

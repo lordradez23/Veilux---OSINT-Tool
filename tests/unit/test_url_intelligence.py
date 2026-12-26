@@ -148,12 +148,18 @@ class TestBrandCheck:
     @pytest.mark.parametrize("domain,brand", [
         ("paypa1.com", "paypal"), ("g00gle.com", "google"), ("googel.com", "google"),
         ("faceboook.com", "facebook"), ("gl0.com", "glo"),
+        ("paypal.evil-site.com", "paypal"), ("paypal.com.evil-site.com", "paypal"),
+        ("login.paypa1.evil-site.com", "paypal"), ("gtbank.evil-site.com.ng", "gtbank"),
+        ("login.paypa1.com", "paypal"),
     ])
     def test_typosquat_detected(self, domain, brand):
         assert _analyzer._check_brand_impersonation(domain) == brand
 
     @pytest.mark.parametrize("domain", [
         "blog.python.org", "peps.python.org", "docs.python.org", "google.com", "uba.com",
+        "instagram.google.com", "ibank.gtbank.com", "accessbank.com.ng", "mail.google.co.uk",
+        "outlook.live.com", "apple.stackexchange.com", "apply.example.com", "ups.example.com",
+        "8.8.8.8", "localhost",
     ])
     def test_ordinary_domain_not_flagged(self, domain):
         assert _analyzer._check_brand_impersonation(domain) is None
@@ -184,12 +190,23 @@ class TestThreatFeeds:
         assert self._urlhaus(monkeypatch, hit, key="") == (None, None)
 
     def test_openphish_failure_is_not_clean_and_is_retried(self, monkeypatch):
-        monkeypatch.setattr(URLIntelligence, "_cache_loaded", False)
+        monkeypatch.setattr(URLIntelligence, "_cache_expires", 0.0)
         monkeypatch.setattr(URLIntelligence, "_openphish_cache", set())
         assert _analyzer._check_openphish("http://bad.example/") is None
         feed = _response("https://openphish.com/feed.txt", b"http://bad.example/\n")
         monkeypatch.setattr("veilux_ng.features.url_intelligence.safe_request", lambda *a, **k: feed)
         assert _analyzer._check_openphish("http://bad.example/") is True
+
+    @pytest.mark.parametrize("ttl,downloads", [("3600", 1), ("0", 2)])
+    def test_openphish_is_downloaded_again_after_cache_ttl(self, monkeypatch, ttl, downloads):
+        monkeypatch.setenv("CACHE_TTL", ttl)
+        monkeypatch.setattr(URLIntelligence, "_cache_expires", 0.0)
+        monkeypatch.setattr(URLIntelligence, "_openphish_cache", set())
+        fetch = MagicMock(return_value=_response("https://openphish.com/feed.txt", b"http://bad.example/\n"))
+        monkeypatch.setattr("veilux_ng.features.url_intelligence.safe_request", fetch)
+        for _ in range(2):
+            _analyzer._check_openphish("http://bad.example/")
+        assert fetch.call_count == downloads
 
     @pytest.mark.parametrize("malicious,verdict", [(True, "malicious"), (False, "clean")])
     def test_urlscan_reads_full_result(self, monkeypatch, malicious, verdict):
@@ -223,3 +240,20 @@ def test_only_a_password_form_is_a_login_form(field, expected):
         result = URLIntelligence()._fetch_and_analyse("https://example.com/", "example.com")
     assert result[6] is expected
     assert "Referrer-Policy" not in result[-1] and "Content-Security-Policy" in result[-1]
+
+
+def test_error_page_is_still_analysed():
+    resp = requests.Response()   # falsy for 4xx/5xx, unlike a mock
+    resp.status_code, resp.url, resp._content = 403, "https://example.com/", b"<title>Denied</title>"
+    resp.headers["Content-Type"] = "text/html"
+    with patch("veilux_ng.features.url_intelligence.safe_request", return_value=resp):
+        result = URLIntelligence()._fetch_and_analyse("https://example.com/", "example.com")
+    assert (result[0], result[3]) == (403, "Denied")
+
+
+def test_certificate_checked_for_the_name_in_the_url():
+    analyzer = URLIntelligence()
+    with patch.object(analyzer, "_check_ssl", return_value=(True, "CA", 90, None)) as check, \
+         patch.object(analyzer, "_check_domain_age", return_value=(500, "Reg", None)):
+        analyzer.analyze("https://www.example.com:443/")
+    check.assert_called_once_with("www.example.com")
